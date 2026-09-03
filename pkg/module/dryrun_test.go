@@ -5,9 +5,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/elmhuangyu/dotman/pkg/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/elmhuangyu/dotman/pkg/config"
 )
 
 func TestDryRun(t *testing.T) {

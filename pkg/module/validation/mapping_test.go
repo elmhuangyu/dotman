@@ -5,10 +5,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/elmhuangyu/dotman/pkg/module"
-	"github.com/elmhuangyu/dotman/pkg/module/template"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/elmhuangyu/dotman/pkg/module"
+	"github.com/elmhuangyu/dotman/pkg/module/template"
 )
 
 func TestMappingValidator_ValidateFileMapping(t *testing.T) {

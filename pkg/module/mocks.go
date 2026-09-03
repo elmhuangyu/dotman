@@ -1,8 +1,9 @@
 package module
 
 import (
-	dotmanState "github.com/elmhuangyu/dotman/pkg/state"
 	"os"
+
+	dotmanState "github.com/elmhuangyu/dotman/pkg/state"
 )
 
 // MockFileOperator is a mock implementation of filesystem.FileOperator

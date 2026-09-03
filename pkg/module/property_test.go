@@ -7,10 +7,11 @@ import (
 	"testing"
 	"testing/quick"
 
-	"github.com/elmhuangyu/dotman/pkg/config"
-	dotmanState "github.com/elmhuangyu/dotman/pkg/state"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/elmhuangyu/dotman/pkg/config"
+	dotmanState "github.com/elmhuangyu/dotman/pkg/state"
 )
 
 // TestInstaller_PropertyBasedTests runs property-based tests for edge cases

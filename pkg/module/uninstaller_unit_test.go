@@ -6,10 +6,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/elmhuangyu/dotman/pkg/module/filesystem"
-	dotmanState "github.com/elmhuangyu/dotman/pkg/state"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/elmhuangyu/dotman/pkg/module/filesystem"
+	dotmanState "github.com/elmhuangyu/dotman/pkg/state"
 )
 
 // TestUninstaller_UninstallSymlinks tests the uninstallSymlinks method with table-driven tests

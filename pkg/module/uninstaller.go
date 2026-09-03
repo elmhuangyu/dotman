@@ -7,11 +7,12 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/rs/zerolog"
+
 	"github.com/elmhuangyu/dotman/pkg/logger"
 	"github.com/elmhuangyu/dotman/pkg/module/filesystem"
 	"github.com/elmhuangyu/dotman/pkg/module/state"
 	dotmanState "github.com/elmhuangyu/dotman/pkg/state"
-	"github.com/rs/zerolog"
 )
 
 // UninstallRequest contains the request parameters for uninstallation

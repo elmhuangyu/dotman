@@ -5,8 +5,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/elmhuangyu/dotman/pkg/logger"
 	"github.com/spf13/cobra"
+
+	"github.com/elmhuangyu/dotman/pkg/logger"
 )
 
 var (

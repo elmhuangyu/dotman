@@ -181,10 +181,7 @@ func (v *Validator) ValidateTargetDirectories(modules []config.ModuleConfig, mkd
 func (v *Validator) validateDirectoryStructure(dir string, mkdir bool) error {
 	// Start from the target directory and go up to root
 	current := dir
-	for {
-		if current == "" || current == "/" || current == "." {
-			break
-		}
+	for current != "" && current != "/" && current != "." {
 
 		// Check if path exists
 		info, err := os.Lstat(current)

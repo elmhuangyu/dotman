@@ -21,6 +21,9 @@ var rootCmd = &cobra.Command{
 	Short: "A dotfile management and installation tool",
 	Long: `dotman is a CLI tool for managing and installing dotfiles.
 It provides commands to install and uninstall dotfile configurations.`,
+	// Errors are printed exactly once, by Execute, via the logger.
+	SilenceErrors: true,
+	SilenceUsage:  true,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		// Set debug mode if flag is provided
 		if debugFlag {

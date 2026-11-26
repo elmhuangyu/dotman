@@ -83,7 +83,10 @@ func getDotfilesDir() (string, error) {
 	if dirFlag != "" {
 		return dirFlag, nil
 	}
-	dir := getDefaultDotfilesDir()
+	dir, err := getDefaultDotfilesDir()
+	if err != nil {
+		return "", err
+	}
 	if dir == "" {
 		return "", fmt.Errorf("no dotfiles directory found: neither ~/dotfiles nor ~/.config/dotfiles exist")
 	}
@@ -91,23 +94,23 @@ func getDotfilesDir() (string, error) {
 }
 
 // getDefaultDotfilesDir returns the default dotfiles directory
-func getDefaultDotfilesDir() string {
+func getDefaultDotfilesDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "/tmp/dotfiles"
+		return "", fmt.Errorf("cannot determine home directory (use --dir to set the dotfiles directory): %w", err)
 	}
 
 	// Check if ~/dotfiles exists
 	dotfilesDir := filepath.Join(home, "dotfiles")
 	if info, err := os.Stat(dotfilesDir); err == nil && info.IsDir() {
-		return dotfilesDir
+		return dotfilesDir, nil
 	}
 
 	// Check if ~/.config/dotfiles exists
 	configDir := filepath.Join(home, ".config", "dotfiles")
 	if info, err := os.Stat(configDir); err == nil && info.IsDir() {
-		return configDir
+		return configDir, nil
 	}
 
-	return ""
+	return "", nil
 }

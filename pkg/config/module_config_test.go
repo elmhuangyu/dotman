@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -200,4 +201,68 @@ ignores:
 			}
 		})
 	}
+}
+
+func TestWhenConfig_ValidationErrors(t *testing.T) {
+	tests := []struct {
+		name    string
+		dotfile string
+		wantErr string
+	}{
+		{
+			name:    "empty when block",
+			dotfile: "target_dir: /tmp/target\nwhen: {}\n",
+			wantErr: "when block must specify at least one condition",
+		},
+		{
+			name:    "unknown field in when",
+			dotfile: "target_dir: /tmp/target\nwhen:\n  oss: linux\n",
+			wantErr: "unknown field",
+		},
+		{
+			name:    "empty env key in when",
+			dotfile: "target_dir: /tmp/target\nwhen:\n  env:\n    \"\": val\n",
+			wantErr: "when.env keys cannot be empty",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "Dotfile"), []byte(tt.dotfile), 0644))
+
+			_, err := LoadConfig(dir)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
+}
+
+func TestLoadDir_ConditionalWhen(t *testing.T) {
+	root := t.TempDir()
+	targetDir := t.TempDir()
+
+	// Module that matches current OS and env
+	modMatch := filepath.Join(root, "match")
+	require.NoError(t, os.MkdirAll(modMatch, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(modMatch, "Dotfile"), []byte(
+		"target_dir: "+targetDir+"\nwhen:\n  os: "+runtime.GOOS+"\n  arch: "+runtime.GOARCH+"\n  env:\n    DOTMAN_WHEN_TEST: \"yes\"\n",
+	), 0644))
+
+	// Module that does not match OS
+	modSkip := filepath.Join(root, "skip")
+	require.NoError(t, os.MkdirAll(modSkip, 0755))
+	otherOS := "darwin"
+	if runtime.GOOS == "darwin" {
+		otherOS = "linux"
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(modSkip, "Dotfile"), []byte(
+		"target_dir: "+targetDir+"\nwhen:\n  os: "+otherOS+"\n",
+	), 0644))
+
+	t.Setenv("DOTMAN_WHEN_TEST", "yes")
+	cfg, err := LoadDir(root)
+	require.NoError(t, err)
+	require.Len(t, cfg.Modules, 1)
+	assert.Equal(t, modMatch, cfg.Modules[0].Dir)
 }

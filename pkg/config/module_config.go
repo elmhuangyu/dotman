@@ -4,16 +4,85 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/goccy/go-yaml"
 )
 
+// WhenConfig defines conditions under which a module is deployed.
+type WhenConfig struct {
+	OS       string            `yaml:"os,omitempty"`
+	Arch     string            `yaml:"arch,omitempty"`
+	Hostname string            `yaml:"hostname,omitempty"`
+	Env      map[string]string `yaml:"env,omitempty"`
+}
+
+// UnmarshalYAML strictly decodes WhenConfig so typos in condition keys fail fast.
+func (w *WhenConfig) UnmarshalYAML(b []byte) error {
+	type rawWhenConfig WhenConfig
+	var raw rawWhenConfig
+	if err := yaml.UnmarshalWithOptions(b, &raw, yaml.DisallowUnknownField()); err != nil {
+		return err
+	}
+	*w = WhenConfig(raw)
+	return nil
+}
+
+func (w *WhenConfig) validate() error {
+	if w == nil {
+		return nil
+	}
+	if w.OS == "" && w.Arch == "" && w.Hostname == "" && len(w.Env) == 0 {
+		return fmt.Errorf("when block must specify at least one condition (os, arch, hostname, or env)")
+	}
+	for k := range w.Env {
+		if k == "" {
+			return fmt.Errorf("when.env keys cannot be empty")
+		}
+	}
+	return nil
+}
+
+// Matches reports whether the current environment satisfies all configured conditions.
+func (w *WhenConfig) Matches() (bool, error) {
+	if w == nil {
+		return true, nil
+	}
+	if w.OS != "" && w.OS != runtime.GOOS {
+		return false, nil
+	}
+	if w.Arch != "" && w.Arch != runtime.GOARCH {
+		return false, nil
+	}
+	if w.Hostname != "" {
+		host, err := os.Hostname()
+		if err != nil {
+			return false, fmt.Errorf("failed to resolve hostname for when.hostname: %w", err)
+		}
+		if w.Hostname != host {
+			return false, nil
+		}
+	}
+	for k, expected := range w.Env {
+		if os.Getenv(k) != expected {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // ModuleConfig represents the structure of a Dotfile configuration
 type ModuleConfig struct {
 	Dir       string
-	TargetDir string   `yaml:"target_dir"`
-	Ignores   []string `yaml:"ignores"`
+	TargetDir string      `yaml:"target_dir"`
+	Ignores   []string    `yaml:"ignores"`
+	When      *WhenConfig `yaml:"when,omitempty"`
+}
+
+// ShouldDeploy reports whether this module should be deployed in the current environment.
+func (c *ModuleConfig) ShouldDeploy() (bool, error) {
+	return c.When.Matches()
 }
 
 // LoadConfig loads and parses a Dotfile configuration from the specified directory
@@ -88,6 +157,10 @@ func (config *ModuleConfig) validate() error {
 		if err := validateIgnorePattern(ignore); err != nil {
 			return fmt.Errorf("ignores[%d]: %w", i, err)
 		}
+	}
+
+	if err := config.When.validate(); err != nil {
+		return err
 	}
 
 	return nil

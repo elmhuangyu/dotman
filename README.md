@@ -132,6 +132,12 @@ ignores:
   - a pattern that matches a directory ignores everything beneath it
   - like `.gitignore`, a pattern without a `/` (e.g. `*.bak`) matches at any depth; a pattern
     containing a `/` (e.g. `lua/plugins`) is anchored at the module root
+- `when` (optional): conditional deployment criteria; if any specified condition does not match,
+  the entire module is skipped:
+  - `os`: matches `runtime.GOOS` (e.g. `linux`, `darwin`)
+  - `arch`: matches `runtime.GOARCH` (e.g. `amd64`, `arm64`)
+  - `hostname`: matches `os.Hostname()`
+  - `env`: map of environment variable name to expected value
 ### Commands
 
 #### `install`

@@ -3,6 +3,8 @@ package config
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/elmhuangyu/dotman/pkg/logger"
 )
 
 type Config struct {
@@ -39,6 +41,15 @@ func LoadDir(rootDir string) (*Config, error) {
 			return nil, err
 		}
 		if moduleConfig != nil {
+			deploy, err := moduleConfig.ShouldDeploy()
+			if err != nil {
+				return nil, err
+			}
+			if !deploy {
+				log := logger.GetLogger()
+				log.Info().Str("module", entry.Name()).Msg("Skipping module because when condition is not met")
+				continue
+			}
 			modules = append(modules, *moduleConfig)
 		}
 	}

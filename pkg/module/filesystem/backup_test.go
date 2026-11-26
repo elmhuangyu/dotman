@@ -1,6 +1,7 @@
 package filesystem
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -52,14 +53,6 @@ func TestBackupManager_CreateBackup(t *testing.T) {
 		// Both backups should exist
 		assert.FileExists(t, backupPath1)
 		assert.FileExists(t, backupPath2)
-	})
-
-	t.Run("handles non-existing file", func(t *testing.T) {
-		nonexistentFile := filepath.Join(tempDir, "nonexistent.txt")
-
-		backupPath, err := backupMgr.CreateBackup(nonexistentFile)
-		assert.Error(t, err)
-		assert.Empty(t, backupPath)
 	})
 }
 
@@ -114,58 +107,64 @@ func TestBackupManager_BackupAndReplace(t *testing.T) {
 		assert.FileExists(t, targetFile)
 		assert.True(t, fileOp.IsSymlink(targetFile))
 	})
+}
 
-	t.Run("restores backup on replacement failure", func(t *testing.T) {
-		targetFile := filepath.Join(tempDir, "test.txt")
-		originalContent := "original content"
-
-		err := os.WriteFile(targetFile, []byte(originalContent), 0644)
-		require.NoError(t, err)
-
-		// Simulate replacement failure
-		_, err = backupMgr.BackupAndReplace(targetFile, func() error {
-			// First, let's backup succeed
-			_, err := backupMgr.CreateBackup(targetFile)
-			if err != nil {
+func TestBackupManager_ErrorCases(t *testing.T) {
+	tests := []struct {
+		name string
+		// run returns the error from the operation under test.
+		run     func(bm *BackupManager, dir string) error
+		wantErr string
+		// wantContent, when set, is the content target.txt must still have.
+		wantContent string
+	}{
+		{
+			name: "CreateBackup of non-existing file",
+			run: func(bm *BackupManager, dir string) error {
+				backupPath, err := bm.CreateBackup(filepath.Join(dir, "nonexistent.txt"))
+				if backupPath != "" {
+					return fmt.Errorf("unexpected backup path %q", backupPath)
+				}
 				return err
-			}
-			// Then fail the replacement
-			return os.WriteFile("/invalid/path/file", []byte("content"), 0644)
-		})
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "replacement failed")
-
-		// Verify original content was restored
-		restoredContent, err := os.ReadFile(targetFile)
-		require.NoError(t, err)
-		assert.Equal(t, originalContent, string(restoredContent))
-	})
-
-	t.Run("restores backup on replacement failure", func(t *testing.T) {
-		targetFile := filepath.Join(tempDir, "test.txt")
-		originalContent := "original content"
-
-		err := os.WriteFile(targetFile, []byte(originalContent), 0644)
-		require.NoError(t, err)
-
-		// Simulate replacement failure
-		_, err = backupMgr.BackupAndReplace(targetFile, func() error {
-			// First, let the backup succeed
-			_, err := backupMgr.CreateBackup(targetFile)
-			if err != nil {
+			},
+		},
+		{
+			name: "BackupAndReplace restores backup on replacement failure",
+			run: func(bm *BackupManager, dir string) error {
+				target := filepath.Join(dir, "target.txt")
+				if err := os.WriteFile(target, []byte("original content"), 0644); err != nil {
+					return err
+				}
+				_, err := bm.BackupAndReplace(target, func() error {
+					if _, err := bm.CreateBackup(target); err != nil {
+						return err
+					}
+					// Fail the replacement
+					return os.WriteFile(filepath.Join(dir, "missing", "file"), []byte("content"), 0644)
+				})
 				return err
-			}
-			// Then fail the replacement
-			return os.WriteFile("/invalid/path/file", []byte("content"), 0644)
-		})
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "replacement failed")
+			},
+			wantErr:     "replacement failed",
+			wantContent: "original content",
+		},
+	}
 
-		// Verify original content was restored
-		restoredContent, err := os.ReadFile(targetFile)
-		require.NoError(t, err)
-		assert.Equal(t, originalContent, string(restoredContent))
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			err := tt.run(NewBackupManager(NewOperator()), dir)
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), "unexpected backup path")
+			if tt.wantErr != "" {
+				assert.Contains(t, err.Error(), tt.wantErr)
+			}
+			if tt.wantContent != "" {
+				content, readErr := os.ReadFile(filepath.Join(dir, "target.txt"))
+				require.NoError(t, readErr)
+				assert.Equal(t, tt.wantContent, string(content))
+			}
+		})
+	}
 }
 
 func TestBackupManager_ListBackups(t *testing.T) {

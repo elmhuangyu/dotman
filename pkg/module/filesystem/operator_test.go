@@ -1,6 +1,7 @@
 package filesystem
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -138,12 +139,6 @@ func TestOperator_RemoveFile(t *testing.T) {
 		assert.NoError(t, err)
 		assert.NoFileExists(t, targetFile)
 	})
-
-	t.Run("handles non-existing file", func(t *testing.T) {
-		nonExistentFile := filepath.Join(tempDir, "nonexistent.txt")
-		err := op.RemoveFile(nonExistentFile)
-		assert.Error(t, err)
-	})
 }
 
 func TestOperator_CopyFile(t *testing.T) {
@@ -167,17 +162,6 @@ func TestOperator_CopyFile(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, content, string(destContent))
 	})
-
-	t.Run("handles non-existing source", func(t *testing.T) {
-		// Use a separate temp directory to ensure test isolation
-		isolatedTempDir := t.TempDir()
-		sourceFile := filepath.Join(isolatedTempDir, "nonexistent.txt")
-		destFile := filepath.Join(isolatedTempDir, "dest.txt")
-
-		err := op.CopyFile(sourceFile, destFile)
-		assert.Error(t, err)
-		assert.NoFileExists(t, destFile)
-	})
 }
 
 func TestOperator_Readlink(t *testing.T) {
@@ -196,19 +180,58 @@ func TestOperator_Readlink(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, sourceFile, linkTarget)
 	})
+}
 
-	t.Run("handles non-symlink", func(t *testing.T) {
-		regularFile := filepath.Join(tempDir, "regular.txt")
-		err := os.WriteFile(regularFile, []byte("content"), 0644)
-		require.NoError(t, err)
+func TestOperator_ErrorCases(t *testing.T) {
+	tests := []struct {
+		name string
+		// run performs the operation under test in dir and returns its error.
+		run func(op FileOperator, dir string) error
+		// leaves lists paths (relative to dir) that must not exist afterwards.
+		leaves []string
+	}{
+		{
+			name: "RemoveFile on non-existing file",
+			run: func(op FileOperator, dir string) error {
+				return op.RemoveFile(filepath.Join(dir, "nonexistent.txt"))
+			},
+		},
+		{
+			name: "CopyFile with non-existing source",
+			run: func(op FileOperator, dir string) error {
+				return op.CopyFile(filepath.Join(dir, "nonexistent.txt"), filepath.Join(dir, "dest.txt"))
+			},
+			leaves: []string{"dest.txt"},
+		},
+		{
+			name: "Readlink on non-symlink",
+			run: func(op FileOperator, dir string) error {
+				regular := filepath.Join(dir, "regular.txt")
+				if err := os.WriteFile(regular, []byte("content"), 0644); err != nil {
+					return fmt.Errorf("setup: %w", err)
+				}
+				_, err := op.Readlink(regular)
+				return err
+			},
+		},
+		{
+			name: "Readlink on non-existing file",
+			run: func(op FileOperator, dir string) error {
+				_, err := op.Readlink(filepath.Join(dir, "nonexistent.txt"))
+				return err
+			},
+		},
+	}
 
-		_, err = op.Readlink(regularFile)
-		assert.Error(t, err)
-	})
-
-	t.Run("handles non-existing file", func(t *testing.T) {
-		nonExistentFile := filepath.Join(tempDir, "nonexistent.txt")
-		_, err := op.Readlink(nonExistentFile)
-		assert.Error(t, err)
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			err := tt.run(NewOperator(), dir)
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), "setup:")
+			for _, leaf := range tt.leaves {
+				assert.NoFileExists(t, filepath.Join(dir, leaf))
+			}
+		})
+	}
 }

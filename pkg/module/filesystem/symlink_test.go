@@ -44,21 +44,47 @@ func TestSymlinkManager_CreateSymlinkWithMkdir(t *testing.T) {
 		assert.True(t, fileOp.IsSymlink(targetFile))
 		assert.DirExists(t, filepath.Dir(targetFile))
 	})
+}
 
-	t.Run("fails when directory doesn't exist and mkdir=false", func(t *testing.T) {
-		// Use a separate temp directory to ensure test isolation
-		isolatedTempDir := t.TempDir()
-		sourceFile := filepath.Join(isolatedTempDir, "source.txt")
-		targetFile := filepath.Join(isolatedTempDir, "nested", "dir", "target.txt")
+func TestSymlinkManager_ErrorCases(t *testing.T) {
+	tests := []struct {
+		name    string
+		run     func(sm *SymlinkManager, dir string) error
+		wantErr string
+		absent  string // path relative to dir that must not exist afterwards
+	}{
+		{
+			name: "CreateSymlinkWithMkdir fails when directory doesn't exist and mkdir=false",
+			run: func(sm *SymlinkManager, dir string) error {
+				source := filepath.Join(dir, "source.txt")
+				if err := os.WriteFile(source, []byte("content"), 0644); err != nil {
+					return err
+				}
+				return sm.CreateSymlinkWithMkdir(source, filepath.Join(dir, "nested", "dir", "target.txt"), false)
+			},
+			wantErr: "target directory does not exist",
+			absent:  filepath.Join("nested", "dir", "target.txt"),
+		},
+		{
+			name: "RemoveSymlink fails on non-existent symlink",
+			run: func(sm *SymlinkManager, dir string) error {
+				return sm.RemoveSymlink(filepath.Join(dir, "nonexistent.txt"))
+			},
+			wantErr: "failed to remove symlink",
+		},
+	}
 
-		err := os.WriteFile(sourceFile, []byte("content"), 0644)
-		require.NoError(t, err)
-
-		err = symlinkMgr.CreateSymlinkWithMkdir(sourceFile, targetFile, false)
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "target directory does not exist")
-		assert.NoFileExists(t, targetFile)
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			err := tt.run(NewSymlinkManager(NewOperator()), dir)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.wantErr)
+			if tt.absent != "" {
+				assert.NoFileExists(t, filepath.Join(dir, tt.absent))
+			}
+		})
+	}
 }
 
 func TestSymlinkManager_ValidateSymlink(t *testing.T) {
@@ -167,13 +193,5 @@ func TestSymlinkManager_RemoveSymlink(t *testing.T) {
 		err = symlinkMgr.RemoveSymlink(targetFile)
 		assert.NoError(t, err)
 		assert.NoFileExists(t, targetFile)
-	})
-
-	t.Run("fails on non-existent symlink", func(t *testing.T) {
-		nonExistentFile := filepath.Join(tempDir, "nonexistent.txt")
-
-		err := symlinkMgr.RemoveSymlink(nonExistentFile)
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "failed to remove symlink")
 	})
 }

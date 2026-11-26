@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 
 	"github.com/goccy/go-yaml"
+
+	"github.com/elmhuangyu/dotman/pkg/logger"
 )
 
 const (
@@ -115,7 +117,8 @@ func (sf *StateFile) AddFileMapping(source, target, fileType string) {
 	if fileType == TypeGenerated {
 		if sha1, err := calculateSHA1(absTarget); err != nil {
 			// Log warning but continue - SHA1 failure shouldn't break installation
-			fmt.Printf("Warning: failed to calculate SHA1 for %s: %v\n", absTarget, err)
+			log := logger.GetLogger()
+			log.Warn().Err(err).Str("target", absTarget).Msg("Failed to calculate SHA1")
 		} else {
 			mapping.SHA1 = sha1
 		}

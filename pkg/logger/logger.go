@@ -1,8 +1,10 @@
 package logger
 
 import (
+	"io"
 	"os"
 
+	"github.com/mattn/go-isatty"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 )
@@ -17,14 +19,25 @@ func init() {
 	// Default to info level
 	zerolog.SetGlobalLevel(zerolog.InfoLevel)
 
-	// Configure console writer with colors
-	output := zerolog.ConsoleWriter{
-		Out:             os.Stdout,
-		FormatTimestamp: func(i interface{}) string { return "" },
-	}
+	Logger = New(os.Stderr, !colorEnabled(os.Stderr))
+}
 
-	// Create logger
-	Logger = log.Output(output)
+// colorEnabled reports whether colored output should be used for f:
+// only when f is a terminal and NO_COLOR is not set.
+func colorEnabled(f *os.File) bool {
+	if _, ok := os.LookupEnv("NO_COLOR"); ok {
+		return false
+	}
+	return isatty.IsTerminal(f.Fd()) || isatty.IsCygwinTerminal(f.Fd())
+}
+
+// New creates a console logger writing to out.
+func New(out io.Writer, noColor bool) zerolog.Logger {
+	return log.Output(zerolog.ConsoleWriter{
+		Out:             out,
+		NoColor:         noColor,
+		FormatTimestamp: func(i interface{}) string { return "" },
+	})
 }
 
 // SetDebugMode enables debug level logging

@@ -296,8 +296,14 @@ func (i *Installer) createTemplateFile(source, target string, vars map[string]st
 		return fmt.Errorf("failed to render template: %w", err)
 	}
 
-	// Write the rendered content to the target file
-	if err := os.WriteFile(target, content, 0644); err != nil {
+	// Preserve the source file's permission bits (e.g. the executable bit)
+	srcInfo, err := os.Stat(source)
+	if err != nil {
+		return fmt.Errorf("failed to stat template source: %w", err)
+	}
+
+	// Write the rendered content atomically to the target file
+	if err := filesystem.WriteFileAtomic(target, content, srcInfo.Mode().Perm()); err != nil {
 		return fmt.Errorf("failed to write template file: %w", err)
 	}
 

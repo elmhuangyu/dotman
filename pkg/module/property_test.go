@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 	"testing/quick"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/elmhuangyu/dotman/pkg/config"
+	"github.com/elmhuangyu/dotman/pkg/module/filesystem"
 	dotmanState "github.com/elmhuangyu/dotman/pkg/state"
 )
 
@@ -39,18 +41,15 @@ func TestInstaller_PropertyBasedTests(t *testing.T) {
 			return err == nil && result != nil && result.IsSuccess
 		}
 
-		err := quick.Check(f, nil)
-		if err != nil {
-			t.Error(err)
-		}
+		require.NoError(t, quick.Check(f, nil))
 	})
 
 	// Test that installer handles very long paths
 	t.Run("long paths", func(t *testing.T) {
-		f := func(length int) bool {
-			if length <= 0 || length > 1000 {
-				return true // Skip invalid lengths
-			}
+		f := func(n uint16) bool {
+			// Map arbitrary input into the valid range 1..1000 so every
+			// generated case exercises the installer.
+			length := int(n)%1000 + 1
 
 			// Create long path
 			longPath := ""
@@ -108,14 +107,16 @@ func TestInstaller_PropertyBasedTests(t *testing.T) {
 
 			result, err := installer.Install(req)
 
-			// Should handle long paths without panicking
-			return err == nil && result != nil
+			// The source dir does not exist (and long components exceed
+			// NAME_MAX), so installation must not panic, must not report
+			// success, and must return exactly one of result or error.
+			if err != nil {
+				return result == nil
+			}
+			return result != nil && !result.IsSuccess
 		}
 
-		err := quick.Check(f, nil)
-		if err != nil {
-			t.Error(err)
-		}
+		require.NoError(t, quick.Check(f, nil))
 	})
 
 	// Test that installer handles special characters in paths
@@ -189,11 +190,8 @@ func TestInstaller_PropertyBasedTests(t *testing.T) {
 		}
 
 		for _, chars := range testCases {
-			result := f(chars)
 			// Should fail validation (return false or error)
-			if result {
-				t.Errorf("Expected validation to fail for special characters: %s", chars)
-			}
+			assert.False(t, f(chars), "Expected validation to fail for special characters: %s", chars)
 		}
 	})
 }
@@ -223,153 +221,90 @@ func TestUninstaller_PropertyBasedTests(t *testing.T) {
 				len(result.RemovedLinks) == 0 && len(result.RemovedGenerated) == 0
 		}
 
-		err := quick.Check(f, nil)
-		if err != nil {
-			t.Error(err)
-		}
+		require.NoError(t, quick.Check(f, nil))
 	})
 
 	// Test that uninstaller handles large number of files
 	t.Run("large number of files", func(t *testing.T) {
-		f := func(fileCount int) bool {
-			if fileCount <= 0 || fileCount > 1000 {
-				return true // Skip invalid counts
-			}
-
-			// Create state file with many entries
-			stateFile := dotmanState.NewStateFile()
-			for i := 0; i < fileCount; i++ {
-				source := fmt.Sprintf("/source/file%d.txt", i)
-				target := fmt.Sprintf("/target/file%d.txt", i)
-				stateFile.AddFileMapping(source, target, dotmanState.TypeLink)
-			}
-
-			req := &UninstallRequest{
-				DotfilesDir: "/test",
-			}
-
-			// Setup mocks
-			mockFileOp := &MockFileOperator{}
-			mockStateMgr := &MockStateManager{}
-
-			mockStateMgr.LoadFunc = func(path string) (*dotmanState.StateFile, error) {
-				return stateFile, nil
-			}
-
-			mockFileOp.IsSymlinkFunc = func(path string) bool {
-				return true
-			}
-			mockFileOp.ReadlinkFunc = func(path string) (string, error) {
-				// Return matching source for each target
-				return path, nil
-			}
-			mockFileOp.RemoveFileFunc = func(path string) error {
-				return nil
-			}
-
-			mockStateMgr.RemoveMappingsFunc = func(stateFile *dotmanState.StateFile, targets []string) error {
-				return nil
-			}
-			mockStateMgr.SaveFunc = func(path string, stateFile *dotmanState.StateFile) error {
-				return nil
-			}
-
-			uninstaller := &Uninstaller{
-				fileOp:   mockFileOp,
-				stateMgr: mockStateMgr,
-			}
-
-			result, err := uninstaller.Uninstall(req)
-
-			// Should handle many files without panicking
-			return err == nil && result != nil && result.IsSuccess &&
-				len(result.RemovedLinks) == fileCount
+		f := func(n uint8) bool {
+			// Map arbitrary input into the valid range 1..100.
+			fileCount := int(n)%100 + 1
+			return uninstallRealFiles(t, fileCount, 0)
 		}
 
-		err := quick.Check(f, nil)
-		if err != nil {
-			t.Error(err)
-		}
+		require.NoError(t, quick.Check(f, &quick.Config{MaxCount: 20}))
 	})
 
 	// Test that uninstaller handles mixed file types
 	t.Run("mixed file types", func(t *testing.T) {
-		f := func(linkCount, generatedCount int) bool {
-			if linkCount < 0 || generatedCount < 0 || linkCount > 100 || generatedCount > 100 {
-				return true // Skip invalid counts
-			}
-
-			// Create state file with mixed file types
-			stateFile := dotmanState.NewStateFile()
-
-			// Add links
-			for i := 0; i < linkCount; i++ {
-				source := fmt.Sprintf("/source/link%d.txt", i)
-				target := fmt.Sprintf("/target/link%d.txt", i)
-				stateFile.AddFileMapping(source, target, dotmanState.TypeLink)
-			}
-
-			// Add generated files
-			for i := 0; i < generatedCount; i++ {
-				source := fmt.Sprintf("/source/gen%d.dot-tmpl", i)
-				target := fmt.Sprintf("/target/gen%d", i)
-				stateFile.AddFileMapping(source, target, dotmanState.TypeGenerated)
-				// Set SHA1 for generated files
-				if len(stateFile.Files) > 0 {
-					stateFile.Files[len(stateFile.Files)-1].SHA1 = "abc123"
-				}
-			}
-
-			req := &UninstallRequest{
-				DotfilesDir: "/test",
-			}
-
-			// Setup mocks
-			mockFileOp := &MockFileOperator{}
-			mockStateMgr := &MockStateManager{}
-
-			mockStateMgr.LoadFunc = func(path string) (*dotmanState.StateFile, error) {
-				return stateFile, nil
-			}
-
-			mockFileOp.FileExistsFunc = func(path string) bool {
-				return true
-			}
-			mockFileOp.IsSymlinkFunc = func(path string) bool {
-				return true
-			}
-			mockFileOp.ReadlinkFunc = func(path string) (string, error) {
-				return path, nil
-			}
-			mockFileOp.RemoveFileFunc = func(path string) error {
-				return nil
-			}
-
-			mockStateMgr.RemoveMappingsFunc = func(stateFile *dotmanState.StateFile, targets []string) error {
-				return nil
-			}
-			mockStateMgr.SaveFunc = func(path string, stateFile *dotmanState.StateFile) error {
-				return nil
-			}
-
-			uninstaller := &Uninstaller{
-				fileOp:   mockFileOp,
-				stateMgr: mockStateMgr,
-			}
-
-			result, err := uninstaller.Uninstall(req)
-
-			// Should handle mixed types correctly
-			return err == nil && result != nil && result.IsSuccess &&
-				len(result.RemovedLinks) == linkCount &&
-				len(result.RemovedGenerated) == generatedCount
+		f := func(l, g uint8) bool {
+			// Map arbitrary input into the valid range 0..50.
+			return uninstallRealFiles(t, int(l)%51, int(g)%51)
 		}
 
-		err := quick.Check(f, nil)
-		if err != nil {
-			t.Error(err)
-		}
+		require.NoError(t, quick.Check(f, &quick.Config{MaxCount: 20}))
 	})
+}
+
+// uninstallRealFiles creates linkCount real symlinks and generatedCount real
+// generated files in a temp dir, runs the uninstaller (with a mock state
+// manager) and reports whether every entry was removed and the files are gone.
+// Symlink and generated-file validation hit the real filesystem, so real
+// files are required for the properties to be meaningful.
+func uninstallRealFiles(t *testing.T, linkCount, generatedCount int) bool {
+	dir := t.TempDir()
+	stateFile := dotmanState.NewStateFile()
+	var targets []string
+
+	for i := 0; i < linkCount; i++ {
+		source := filepath.Join(dir, fmt.Sprintf("src%d.txt", i))
+		target := filepath.Join(dir, fmt.Sprintf("link%d.txt", i))
+		if err := os.WriteFile(source, []byte("x"), 0644); err != nil {
+			return false
+		}
+		if err := os.Symlink(source, target); err != nil {
+			return false
+		}
+		stateFile.AddFileMapping(source, target, dotmanState.TypeLink)
+		targets = append(targets, target)
+	}
+	for i := 0; i < generatedCount; i++ {
+		target := filepath.Join(dir, fmt.Sprintf("gen%d", i))
+		if err := os.WriteFile(target, []byte("generated"), 0644); err != nil {
+			return false
+		}
+		stateFile.AddFileMapping(filepath.Join(dir, fmt.Sprintf("gen%d.dot-tmpl", i)), target, dotmanState.TypeGenerated)
+		targets = append(targets, target)
+	}
+
+	mockStateMgr := &MockStateManager{}
+	mockStateMgr.LoadFunc = func(path string) (*dotmanState.StateFile, error) {
+		return stateFile, nil
+	}
+	mockStateMgr.RemoveMappingsFunc = func(stateFile *dotmanState.StateFile, targets []string) error {
+		return nil
+	}
+	mockStateMgr.SaveFunc = func(path string, stateFile *dotmanState.StateFile) error {
+		return nil
+	}
+
+	uninstaller := &Uninstaller{
+		fileOp:   filesystem.NewOperator(),
+		stateMgr: mockStateMgr,
+	}
+
+	result, err := uninstaller.Uninstall(&UninstallRequest{DotfilesDir: dir})
+	if err != nil || result == nil || !result.IsSuccess ||
+		len(result.RemovedLinks) != linkCount ||
+		len(result.RemovedGenerated) != generatedCount {
+		return false
+	}
+	for _, target := range targets {
+		if _, err := os.Lstat(target); !os.IsNotExist(err) {
+			return false
+		}
+	}
+	return true
 }
 
 // TestErrorHandling_PropertyBasedTests tests error handling edge cases
@@ -524,7 +459,7 @@ func TestErrorHandling_PropertyBasedTests(t *testing.T) {
 				return err == nil && result != nil && result.IsSuccess
 
 			default:
-				return true
+				return false
 			}
 		}
 
@@ -535,14 +470,7 @@ func TestErrorHandling_PropertyBasedTests(t *testing.T) {
 		}
 
 		for _, errorType := range errorTypes {
-			if !f(errorType) {
-				t.Errorf("Failed to handle error type: %s", errorType)
-			}
-		}
-
-		err := quick.Check(f, nil)
-		if err != nil {
-			t.Error(err)
+			assert.True(t, f(errorType), "Failed to handle error type: %s", errorType)
 		}
 	})
 }

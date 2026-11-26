@@ -18,11 +18,7 @@ func TestInstallWithStateLogging(t *testing.T) {
 		statePath := filepath.Join(tmpDir, "state.yaml")
 
 		// Override state path for testing
-		originalHome := os.Getenv("HOME")
-		t.Cleanup(func() {
-			os.Setenv("HOME", originalHome)
-		})
-		os.Setenv("HOME", tmpDir)
+		t.Setenv("HOME", tmpDir)
 
 		// Create test module
 		sourceDir := filepath.Join(tmpDir, "source")
@@ -65,11 +61,7 @@ func TestInstallWithStateLogging(t *testing.T) {
 		statePath := filepath.Join(tmpDir, "state.yaml")
 
 		// Override state path for testing
-		originalHome := os.Getenv("HOME")
-		t.Cleanup(func() {
-			os.Setenv("HOME", originalHome)
-		})
-		os.Setenv("HOME", tmpDir)
+		t.Setenv("HOME", tmpDir)
 
 		// Create test module
 		sourceDir := filepath.Join(tmpDir, "source")

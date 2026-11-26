@@ -33,7 +33,7 @@ func validateTargetDirectories(modules []config.ModuleConfig, mkdir bool) []stri
 
 	for _, module := range modules {
 		// Validate target directory structure
-		if err := validateDirectoryStructure(module.TargetDir, mkdir); err != nil {
+		if err := validateDirectoryStructure(module.TargetDir, mkdir, module.Dir); err != nil {
 			errors = append(errors, fmt.Sprintf("module %s: %v", module.Dir, err))
 		}
 	}
@@ -41,50 +41,50 @@ func validateTargetDirectories(modules []config.ModuleConfig, mkdir bool) []stri
 	return errors
 }
 
-// validateDirectoryStructure validates that a directory and all its parents are directories, not symlinks
-func validateDirectoryStructure(dir string, mkdir bool) error {
-	// Start from the target directory and go up to root
+// validateDirectoryStructure validates that a directory and all its parents are directories.
+// Symlinked ancestors (e.g. /home -> /var/home, macOS /tmp) are allowed: the path is
+// canonicalized first. It is rejected only if it resolves inside protectedDir (the module
+// source directory), which would make dotman write generated files into the dotfiles repo.
+func validateDirectoryStructure(dir string, mkdir bool, protectedDir string) error {
+	// Find the deepest existing path starting from dir
 	current := dir
-	for current != "" && current != "/" && current != "." {
-
-		// Check if path exists
-		info, err := os.Lstat(current)
-		if os.IsNotExist(err) {
-			// For the target directory itself, it must exist unless mkdir is enabled
-			if current == dir {
-				if mkdir {
-					// With mkdir enabled, missing target directory is allowed
-					break
-				}
-				return fmt.Errorf("target directory does not exist: %s", current)
-			}
-			// For parent directories, continue checking
-			parent := filepath.Dir(current)
-			if parent == current {
-				break // We've reached the root
-			}
-			current = parent
-			continue
-		} else if err != nil {
+	for {
+		_, err := os.Lstat(current)
+		if err == nil {
+			break
+		}
+		if !os.IsNotExist(err) {
 			return fmt.Errorf("failed to stat %s: %w", current, err)
 		}
-
-		// Check if it's a symlink first
-		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("path %s is a symlink, must be a regular directory", current)
+		if current == dir && !mkdir {
+			return fmt.Errorf("target directory does not exist: %s", current)
 		}
-
-		// Check if it's a directory
-		if !info.IsDir() {
-			return fmt.Errorf("path %s exists but is not a directory", current)
-		}
-
-		// Move to parent directory
 		parent := filepath.Dir(current)
 		if parent == current {
-			break // We've reached the root
+			return nil
 		}
 		current = parent
+	}
+
+	resolved, err := filepath.EvalSymlinks(current)
+	if err != nil {
+		return fmt.Errorf("failed to resolve path %s: %w", current, err)
+	}
+
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return fmt.Errorf("failed to stat %s: %w", current, err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("path %s exists but is not a directory", current)
+	}
+
+	if protectedDir != "" {
+		if protected, err := filepath.EvalSymlinks(protectedDir); err == nil {
+			if rel, err := filepath.Rel(protected, resolved); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return fmt.Errorf("path %s resolves to %s inside the dotfiles module directory %s", current, resolved, protected)
+			}
+		}
 	}
 
 	return nil

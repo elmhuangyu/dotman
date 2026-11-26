@@ -1,10 +1,10 @@
-# Dot Installer
+# dotman
 
 A simple command-line tool to manage your dotfiles.
 
 ## Description
 
-Dot Installer helps you manage your dotfiles by installing and uninstalling them based on a configuration file. It creates symbolic links from your dotfiles directory to your home directory, making it easy to keep your dotfiles in a version-controlled repository.
+dotman helps you manage your dotfiles by installing and uninstalling them based on a configuration file. It creates symbolic links from your dotfiles directory to your home directory, making it easy to keep your dotfiles in a version-controlled repository.
 
 ## Why not GNU Stow?
 
@@ -13,7 +13,7 @@ While GNU Stow is a popular tool for managing dotfiles, it has several limitatio
 | Stow Limitation | Our Solution |
 |---|---|
 | **Directory symlinks** - Stow creates directory-level symlinks, which can lead to software modifications polluting your dotfile repository | **File-only linking** - Only creates file-level symbolic links, preventing accidental pollution of your dotfiles |
-| **No environment-specific configs** - Cannot handle different configurations for different environments (Linux/macOS/work/home) | **Template system** - Supports environment-specific configurations through templating and conditional deployment |
+| **No environment-specific configs** - Cannot handle different configurations for different environments (Linux/macOS/work/home) | **Template system** - Supports environment-specific configurations through templating with per-root variables |
 | **Unreliable uninstallation** - `unstow` cannot accurately track which files were originally installed | **State tracking** - Maintains a manifest of installed files for reliable uninstallation |
 
 ## Installation
@@ -23,7 +23,7 @@ To install the tool, you can clone this repository and build it using Go:
 ```bash
 git clone https://github.com/elmhuangyu/dotman.git
 cd dotman
-go build -o dotman ./cmd/main
+go build -o dotman .
 ```
 
 ## Usage
@@ -33,7 +33,7 @@ The CLI tool provides professional subcommand handling with Cobra and structured
 ### Global Flags
 
 - `--debug`: Enable debug logging for verbose output
-- `--dir <path>`: Specify custom dotfiles directory (default: `$HOME/.config/dotfiles`)
+- `--dir <path>`: Specify custom dotfiles directory (default: `~/dotfiles` if it exists, otherwise `~/.config/dotfiles`)
 
 ### Configuration
 
@@ -86,9 +86,11 @@ exclude_modules:
 
 dotman supports template files with `.dot-tmpl` extension. These files are processed with Go templates and can use variables from the root configuration.
 
-Available template variables:
+Built-in template variables:
 - `{{.DONT_EDIT}}`: A warning message indicating the file is generated and should not be edited
 - `{{.ORIGINAL_FILE_PATH}}`: The absolute path to the original template file
+
+Any other variable must be defined under `vars` in `DotRoot` (e.g. `USERNAME` and `HOMEDIR` below).
 
 Example template file:
 
@@ -96,8 +98,8 @@ Example template file:
 # {{.DONT_EDIT}}
 # {{.ORIGINAL_FILE_PATH}}
 
-user_name = "{{.USER}}"
-home_dir = "{{.HOME}}"
+user_name = "{{.USERNAME}}"
+home_dir = "{{.HOMEDIR}}"
 ```
 
 #### Dotfile Configuration Format
@@ -106,9 +108,23 @@ Each module can contain a `Dotfile` YAML configuration:
 
 ```yaml
 # nvim/Dotfile
-target_dir: "/home/user/.config/nvim"
+target_dir: "~/.config/nvim"
+ignores:
+  - "*.bak"
+  - "scratch"
+  - "**/*.log"
 ```
 
+- `target_dir` (required): absolute target directory. A leading `~`, `$HOME` or
+  `${HOME}` (as a whole path component only) is expanded to your home directory.
+  A trailing `/` is accepted.
+- `ignores` (optional): glob patterns for files that should not be linked. Patterns are matched
+  against the path relative to the module directory:
+  - `*` and `?` match within a single path component (they never match `/`)
+  - `**` as a path component matches zero or more directories
+  - a pattern that matches a directory ignores everything beneath it
+  - patterns are anchored at the module root, so `*.bak` only matches top-level files;
+    use `**/*.bak` to match at any depth
 ### Commands
 
 #### `install`

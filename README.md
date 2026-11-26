@@ -87,19 +87,26 @@ exclude_modules:
 dotman supports template files with `.dot-tmpl` extension. These files are processed with Go templates and can use variables from the root configuration.
 
 Built-in template variables:
-- `{{.DONT_EDIT}}`: A warning message indicating the file is generated and should not be edited
+- `{{.OS}}`: Target operating system (`runtime.GOOS`, e.g. `linux`, `darwin`)
+- `{{.Arch}}`: Target architecture (`runtime.GOARCH`, e.g. `amd64`, `arm64`)
+- `{{.Hostname}}`: Machine hostname
+- `{{.Username}}`: Current username
+- `{{.HomeDir}}`: User home directory
 - `{{.ORIGINAL_FILE_PATH}}`: The absolute path to the original template file
 
-Any other variable must be defined under `vars` in `DotRoot` (e.g. `USERNAME` and `HOMEDIR` below).
+Built-in template functions:
+- `{{env "VAR_NAME"}}`: Reads an environment variable via `os.Getenv`
+
+**Variable Precedence:** Variables defined under `vars` in `DotRoot` take precedence over built-in variables with the same name (except `ORIGINAL_FILE_PATH`, which is always set to the source template path). Any other variable must be defined under `vars` in `DotRoot`.
 
 Example template file:
 
 ```bash
-# {{.DONT_EDIT}}
 # {{.ORIGINAL_FILE_PATH}}
 
-user_name = "{{.USERNAME}}"
-home_dir = "{{.HOMEDIR}}"
+os = "{{.OS}}"
+user_name = "{{.Username}}"
+token = "{{env "MY_TOKEN"}}"
 ```
 
 #### Dotfile Configuration Format

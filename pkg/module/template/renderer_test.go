@@ -3,6 +3,7 @@ package template
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -194,4 +195,41 @@ func TestRenderer_VarsNotModified(t *testing.T) {
 	// Check that original vars map was not modified
 	assert.Equal(t, originalVars, vars)
 	assert.NotContains(t, vars, "ORIGINAL_FILE_PATH")
+}
+
+func TestRenderer_BuiltinVarsAndEnvFunc(t *testing.T) {
+	renderer := NewRenderer()
+	tmplPath := filepath.Join(t.TempDir(), "builtin.tmpl")
+	content := `os={{.OS}} arch={{.Arch}} host={{.Hostname}} user={{.Username}} home={{.HomeDir}} env={{env "DOTMAN_TEST_ENV"}}`
+	require.NoError(t, os.WriteFile(tmplPath, []byte(content), 0644))
+
+	t.Setenv("DOTMAN_TEST_ENV", "custom-val")
+
+	require.NoError(t, renderer.Validate(tmplPath, nil))
+	rendered, err := renderer.Render(tmplPath, nil)
+	require.NoError(t, err)
+
+	out := string(rendered)
+	assert.Contains(t, out, "os="+runtime.GOOS)
+	assert.Contains(t, out, "arch="+runtime.GOARCH)
+	assert.Contains(t, out, "env=custom-val")
+	host, err := os.Hostname()
+	require.NoError(t, err)
+	assert.Contains(t, out, "host="+host)
+	home, err := os.UserHomeDir()
+	require.NoError(t, err)
+	assert.Contains(t, out, "home="+home)
+}
+
+func TestRenderer_DotRootVarsOverrideBuiltins(t *testing.T) {
+	renderer := NewRenderer()
+	tmplPath := filepath.Join(t.TempDir(), "override.tmpl")
+	require.NoError(t, os.WriteFile(tmplPath, []byte("os={{.OS}} host={{.Hostname}}"), 0644))
+
+	rendered, err := renderer.Render(tmplPath, map[string]string{
+		"OS":       "custom-os",
+		"Hostname": "custom-host",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "os=custom-os host=custom-host", string(rendered))
 }

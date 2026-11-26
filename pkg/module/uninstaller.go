@@ -1,9 +1,7 @@
 package module
 
 import (
-	"crypto/sha1"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 
@@ -189,39 +187,6 @@ func (u *Uninstaller) uninstallGeneratedFiles(stateFile *dotmanState.StateFile, 
 	return nil
 }
 
-// calculateSHA1 computes the SHA1 hash of a file's content
-func calculateSHA1(filePath string) (string, error) {
-
-	file, err := os.Open(filePath)
-	if err != nil {
-		return "", fmt.Errorf("failed to open file for SHA1 calculation: %w", err)
-	}
-	defer file.Close()
-
-	hasher := sha1.New()
-
-	// Use a buffered reader for reading
-	buf := make([]byte, 32*1024) // 32KB buffer
-	for {
-
-		n, err := file.Read(buf)
-		if n > 0 {
-			if _, writeErr := hasher.Write(buf[:n]); writeErr != nil {
-				return "", fmt.Errorf("failed to write to hasher: %w", writeErr)
-			}
-		}
-		if err != nil {
-			if err == io.EOF {
-				break
-			}
-			return "", fmt.Errorf("failed to read file for SHA1 calculation: %w", err)
-		}
-	}
-
-	hash := hasher.Sum(nil)
-	return fmt.Sprintf("%x", hash), nil
-}
-
 // validateBeforeRemoval validates a symlink before removal
 func (u *Uninstaller) validateBeforeRemoval(fileMapping dotmanState.FileMapping, symlinkMgr *filesystem.SymlinkManager, result *UninstallResult, operation FileOperation) error {
 	isValid, reason, err := symlinkMgr.ValidateSymlink(fileMapping.Target, fileMapping.Source)
@@ -295,7 +260,7 @@ func (u *Uninstaller) validateGeneratedFile(fileMapping dotmanState.FileMapping)
 
 	// Check SHA1 if available (for integrity verification)
 	if fileMapping.SHA1 != "" {
-		currentSHA1, err := calculateSHA1(fileMapping.Target)
+		currentSHA1, err := dotmanState.CalculateSHA1(fileMapping.Target)
 		if err != nil {
 			return GeneratedFileValidationResult{
 				IsValid:        false,

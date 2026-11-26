@@ -164,6 +164,11 @@ func RemoveMappings(stateFile *StateFile, targets []string) error {
 	return nil
 }
 
+// CalculateSHA1 computes the SHA1 hash of a file's content.
+func CalculateSHA1(filePath string) (string, error) {
+	return calculateSHA1(filePath)
+}
+
 // calculateSHA1 computes the SHA1 hash of a file's content
 func calculateSHA1(filePath string) (string, error) {
 	file, err := os.Open(filePath)

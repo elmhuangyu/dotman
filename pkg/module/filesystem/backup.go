@@ -16,21 +16,29 @@ func NewBackupManager(fileOp FileOperator) *BackupManager {
 	return &BackupManager{fileOp: fileOp}
 }
 
-// CreateBackup creates a backup of a file with .bak extension
-func (bm *BackupManager) CreateBackup(target string) (string, error) {
+// uniqueBackupPath returns the first unused backup path for target:
+// target.bak, then target.bak.1, target.bak.2, ... A dangling symlink occupies
+// a name, so existence is checked without following symlinks.
+func uniqueBackupPath(target string) (string, error) {
 	backupPath := target + ".bak"
-
-	// Check if backup already exists and find a unique name if needed
 	counter := 1
 	for {
-		if _, err := os.Stat(backupPath); os.IsNotExist(err) {
-			break // File doesn't exist, we can use this name
+		if _, err := os.Lstat(backupPath); os.IsNotExist(err) {
+			return backupPath, nil
 		}
 		backupPath = fmt.Sprintf("%s.bak.%d", target, counter)
 		counter++
 		if counter > 100 { // Prevent infinite loop
 			return "", fmt.Errorf("too many backup files exist")
 		}
+	}
+}
+
+// CreateBackup creates a backup of a file with .bak extension
+func (bm *BackupManager) CreateBackup(target string) (string, error) {
+	backupPath, err := uniqueBackupPath(target)
+	if err != nil {
+		return "", err
 	}
 
 	// Copy the file
@@ -71,19 +79,9 @@ func (bm *BackupManager) BackupAndReplace(target string, replaceFunc func() erro
 
 // createBackupByMove creates a backup by moving the existing file (original behavior)
 func (bm *BackupManager) createBackupByMoving(target string) (string, error) {
-	backupPath := target + ".bak"
-
-	// Check if backup already exists and find a unique name if needed
-	counter := 1
-	for {
-		if _, err := os.Stat(backupPath); os.IsNotExist(err) {
-			break // File doesn't exist, we can use this name
-		}
-		backupPath = fmt.Sprintf("%s.bak.%d", target, counter)
-		counter++
-		if counter > 100 { // Prevent infinite loop
-			return "", fmt.Errorf("too many backup files exist")
-		}
+	backupPath, err := uniqueBackupPath(target)
+	if err != nil {
+		return "", err
 	}
 
 	// Move the file to backup location

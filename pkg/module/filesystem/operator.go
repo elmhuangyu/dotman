@@ -92,19 +92,9 @@ func (op *Operator) Readlink(path string) (string, error) {
 
 // CreateBackup creates a backup of a file with .bak extension
 func (op *Operator) CreateBackup(target string) (string, error) {
-	backupPath := target + ".bak"
-
-	// Check if backup already exists and find a unique name if needed
-	counter := 1
-	for {
-		if _, err := os.Stat(backupPath); os.IsNotExist(err) {
-			break // File doesn't exist, we can use this name
-		}
-		backupPath = fmt.Sprintf("%s.bak.%d", target, counter)
-		counter++
-		if counter > 100 { // Prevent infinite loop
-			return "", fmt.Errorf("too many backup files exist")
-		}
+	backupPath, err := uniqueBackupPath(target)
+	if err != nil {
+		return "", err
 	}
 
 	// Copy the file

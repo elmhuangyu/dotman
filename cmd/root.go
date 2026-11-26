@@ -49,7 +49,7 @@ It provides commands to install and uninstall dotfile configurations.`,
 // needsDotfilesDir reports whether cmd requires the dotfiles directory to exist.
 func needsDotfilesDir(cmd *cobra.Command) bool {
 	switch cmd.Name() {
-	case "install", "uninstall":
+	case "install", "uninstall", "status":
 		return true
 	}
 	return false
@@ -76,6 +76,7 @@ func init() {
 	// Add subcommands
 	rootCmd.AddCommand(installCmd)
 	rootCmd.AddCommand(uninstallCmd)
+	rootCmd.AddCommand(statusCmd)
 }
 
 // getDotfilesDir returns the dotfiles directory based on flag or default

@@ -2,12 +2,14 @@ package cmd
 
 import (
 	"fmt"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
 	"github.com/elmhuangyu/dotman/pkg/config"
 	"github.com/elmhuangyu/dotman/pkg/logger"
 	"github.com/elmhuangyu/dotman/pkg/module"
+	dotmanState "github.com/elmhuangyu/dotman/pkg/state"
 )
 
 var (
@@ -23,8 +25,9 @@ var installCmd = &cobra.Command{
 	Long: `Install dotfiles from the configured dotfiles directory to the system.
 This command copies and links configuration files to their appropriate locations.
 
-The install command automatically runs a cleanup phase (uninstall) before installation
-to ensure a clean state and prevent conflicts from previous installations.`,
+The install command validates the new configuration first and only then applies it
+differentially: links that are no longer configured are removed, correct ones are kept.
+If validation fails, the existing installation is left untouched.`,
 	SilenceUsage:  true,
 	SilenceErrors: true,
 	PreRunE: func(cmd *cobra.Command, args []string) error {
@@ -65,21 +68,6 @@ func install(dotfilesDir string, dryRun, force, mkdir bool) error {
 
 	log.Info().Int("modules", len(cfg.Modules)).Msg("Configuration loaded successfully")
 
-	// Run cleanup phase (uninstall) before installation if not in dry-run mode
-	if !dryRun {
-		log.Info().Msg("Running cleanup phase - removing previous installations")
-		uninstallResult, err := module.Uninstall(dotfilesDir)
-		if err != nil {
-			log.Warn().Err(err).Msg("Cleanup phase failed, proceeding with installation")
-		} else {
-			log.Info().Msg("Cleanup phase completed")
-			if uninstallResult != nil {
-				log.Info().Msg(uninstallResult.Summary)
-			}
-		}
-		log.Info().Msg("Starting installation phase")
-	}
-
 	// Ensure vars map is not nil
 	vars := cfg.RootConfig.Vars
 	if vars == nil {
@@ -88,7 +76,12 @@ func install(dotfilesDir string, dryRun, force, mkdir bool) error {
 
 	// Perform dry-run validation
 	if dryRun {
-		result, err := module.Validate(cfg.Modules, vars, mkdir, force)
+		stateFile, err := dotmanState.LoadStateFile(filepath.Join(dotfilesDir, "state.yaml"))
+		if err != nil {
+			log.Warn().Err(err).Msg("Failed to load state file, validating without state")
+			stateFile = nil
+		}
+		result, err := module.ValidateWithState(cfg.Modules, vars, mkdir, force, stateFile)
 		if err != nil {
 			return fmt.Errorf("validation failed: %w", err)
 		}

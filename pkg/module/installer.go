@@ -1,6 +1,7 @@
 package module
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -66,7 +67,7 @@ func (i *Installer) Install(req *InstallRequest) (*InstallResult, error) {
 	}
 
 	// First validate the installation
-	validation, err := Validate(req.Modules, req.RootVars, req.Mkdir, req.Force)
+	validation, err := ValidateWithState(req.Modules, req.RootVars, req.Mkdir, req.Force, stateFile)
 	if err != nil {
 		return nil, fmt.Errorf("validation failed: %w", err)
 	}
@@ -93,11 +94,19 @@ func (i *Installer) Install(req *InstallRequest) (*InstallResult, error) {
 		return result, nil
 	}
 
+	// Validation passed: from here on we apply changes. Remove only the state entries
+	// that are no longer part of the new mapping.
+	if stateFile != nil {
+		if err := i.removeStaleEntries(stateFile, statePath, validation, symlinkMgr, backupMgr); err != nil {
+			return nil, fmt.Errorf("cleanup of previous installation failed: %w", err)
+		}
+	}
+
 	result.SkippedLinks = validation.SkipOperations
 
-	// Record skipped files in state file
+	// Record skipped files in state file (entries that are already tracked stay untouched)
 	for _, operation := range validation.SkipOperations {
-		if stateFile != nil {
+		if stateFile != nil && !hasMapping(stateFile, operation.Source, operation.Target) {
 			if err := i.stateMgr.AddMapping(stateFile, operation.Source, operation.Target, dotmanState.TypeLink); err != nil {
 				log.Warn().Err(err).Msg("Failed to add mapping to state file for skipped operation")
 			}
@@ -179,6 +188,9 @@ func (i *Installer) installTemplates(ops []FileOperation, vars map[string]string
 		} else {
 			// Record successful template generation in state file
 			if stateFile != nil {
+				if abs, absErr := filepath.Abs(operation.Target); absErr == nil {
+					_ = i.stateMgr.RemoveMappings(stateFile, []string{abs}) // refresh the recorded SHA1
+				}
 				if err := i.stateMgr.AddMapping(stateFile, operation.Source, operation.Target, dotmanState.TypeGenerated); err != nil {
 					log.Warn().Err(err).Msg("Failed to add mapping to state file for template")
 				}
@@ -241,6 +253,9 @@ func (i *Installer) handleForceOperations(forceLinkOps, forceTemplateOps []FileO
 		} else {
 			// Record successful template generation in state file
 			if stateFile != nil {
+				if abs, absErr := filepath.Abs(operation.Target); absErr == nil {
+					_ = i.stateMgr.RemoveMappings(stateFile, []string{abs}) // refresh the recorded SHA1
+				}
 				if err := i.stateMgr.AddMapping(stateFile, operation.Source, operation.Target, dotmanState.TypeGenerated); err != nil {
 					log.Warn().Err(err).Msg("Failed to add mapping to state file for template")
 				}
@@ -287,4 +302,94 @@ func (i *Installer) createTemplateFile(source, target string, vars map[string]st
 	}
 
 	return nil
+}
+
+// hasMapping reports whether the state already tracks the exact source/target pair.
+func hasMapping(stateFile *dotmanState.StateFile, source, target string) bool {
+	absSource, _ := filepath.Abs(source)
+	absTarget, _ := filepath.Abs(target)
+	for _, m := range stateFile.Files {
+		if m.Source == absSource && m.Target == absTarget {
+			return true
+		}
+	}
+	return false
+}
+
+// removeStaleEntries removes the installed files tracked in state that are not part of
+// the new mapping. Entries that are still wanted are left alone. Any failure to remove an
+// entry is returned as an error (the failed entry stays in state).
+func (i *Installer) removeStaleEntries(stateFile *dotmanState.StateFile, statePath string, validation *ValidateResult, symlinkMgr *filesystem.SymlinkManager, backupMgr *filesystem.BackupManager) error {
+	log := logger.GetLogger()
+
+	keep := make(map[string]bool)
+	for _, group := range [][]FileOperation{validation.CreateOperations, validation.CreateTemplateOps, validation.ForceLinkOperations, validation.ForceTemplateOps, validation.SkipOperations} {
+		for _, op := range group {
+			s, _ := filepath.Abs(op.Source)
+			t, _ := filepath.Abs(op.Target)
+			keep[s+"\x00"+t] = true
+		}
+	}
+
+	var dropTargets []string
+	var failures []error
+	for _, m := range stateFile.Files {
+		if keep[m.Source+"\x00"+m.Target] {
+			continue
+		}
+
+		switch m.Type {
+		case dotmanState.TypeGenerated:
+			info, err := os.Lstat(m.Target)
+			if os.IsNotExist(err) || (err == nil && !info.Mode().IsRegular()) {
+				dropTargets = append(dropTargets, m.Target)
+				continue
+			}
+			if err != nil {
+				failures = append(failures, fmt.Errorf("failed to stat %s: %w", m.Target, err))
+				continue
+			}
+			if m.SHA1 != "" {
+				if cur, err := calculateSHA1(m.Target); err != nil || cur != m.SHA1 {
+					if _, err := backupMgr.CreateBackup(m.Target); err != nil {
+						failures = append(failures, fmt.Errorf("failed to back up modified generated file %s: %w", m.Target, err))
+						continue
+					}
+				}
+			}
+			if err := i.fileOp.RemoveFile(m.Target); err != nil {
+				failures = append(failures, fmt.Errorf("failed to remove generated file %s: %w", m.Target, err))
+				continue
+			}
+		default:
+			valid, reason, err := symlinkMgr.ValidateSymlink(m.Target, m.Source)
+			if err != nil {
+				failures = append(failures, fmt.Errorf("failed to validate symlink %s: %w", m.Target, err))
+				continue
+			}
+			if !valid {
+				// Not ours anymore (missing or changed by the user): leave it, stop tracking it.
+				log.Warn().Str("target", m.Target).Str("reason", reason).Msg("Stale entry no longer matches filesystem, dropping from state")
+				dropTargets = append(dropTargets, m.Target)
+				continue
+			}
+			if err := symlinkMgr.RemoveSymlink(m.Target); err != nil {
+				failures = append(failures, fmt.Errorf("failed to remove symlink %s: %w", m.Target, err))
+				continue
+			}
+		}
+		log.Info().Str("target", m.Target).Msg("Removed stale installed file")
+		dropTargets = append(dropTargets, m.Target)
+	}
+
+	if len(dropTargets) > 0 {
+		if err := i.stateMgr.RemoveMappings(stateFile, dropTargets); err != nil {
+			return fmt.Errorf("failed to update state: %w", err)
+		}
+		if err := i.stateMgr.Save(statePath, stateFile); err != nil {
+			return fmt.Errorf("failed to save state file: %w", err)
+		}
+	}
+
+	return errors.Join(failures...)
 }

@@ -90,11 +90,6 @@ func validateDirectoryStructure(dir string, mkdir bool) error {
 	return nil
 }
 
-// validateFileMapping validates a single source->target mapping
-func validateFileMapping(source, target string, isTemplate bool, vars map[string]string) (FileOperation, error) {
-	return validateFileMappingOwned(source, target, isTemplate, vars, nil)
-}
-
 // ownedOperation decides whether an existing target is owned by dotman according to the
 // state file (owned is the state entry for this target) and can therefore be handled
 // without treating it as a conflict.

@@ -101,7 +101,6 @@ func install(dotfilesDir string, dryRun, force, mkdir bool) error {
 	installConfig := &module.InstallConfig{
 		Mkdir:     mkdir,
 		Force:     force,
-		DryRun:    false,
 		Vars:      vars,
 		StatePath: dotfilesDir,
 	}

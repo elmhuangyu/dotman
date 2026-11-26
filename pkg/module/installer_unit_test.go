@@ -155,7 +155,7 @@ func TestInstaller_InstallSymlinks(t *testing.T) {
 			symlinkMgr := filesystem.NewSymlinkManager(mockFileOp)
 
 			// Call method
-			err := installer.installSymlinks(
+			installer.installSymlinks(
 				tt.operations,
 				symlinkMgr,
 				tt.mkdir,
@@ -165,14 +165,8 @@ func TestInstaller_InstallSymlinks(t *testing.T) {
 			)
 
 			// Check expectations
-			if tt.expectedError != "" {
-				assert.Error(t, err)
-				assert.Contains(t, err.Error(), tt.expectedError)
-			} else {
-				assert.NoError(t, err)
-				if tt.expectedResult != nil {
-					tt.expectedResult(t, result)
-				}
+			if tt.expectedResult != nil {
+				tt.expectedResult(t, result)
 			}
 		})
 	}
@@ -313,7 +307,7 @@ func TestInstaller_InstallTemplates(t *testing.T) {
 			result := &InstallResult{}
 
 			// Call the method
-			err := installer.installTemplates(
+			installer.installTemplates(
 				tt.operations,
 				tt.vars,
 				tt.mkdir,
@@ -323,14 +317,8 @@ func TestInstaller_InstallTemplates(t *testing.T) {
 			)
 
 			// Check expectations
-			if tt.expectedError != "" {
-				assert.Error(t, err)
-				assert.Contains(t, err.Error(), tt.expectedError)
-			} else {
-				assert.NoError(t, err)
-				if tt.expectedResult != nil {
-					tt.expectedResult(t, result)
-				}
+			if tt.expectedResult != nil {
+				tt.expectedResult(t, result)
 			}
 		})
 	}

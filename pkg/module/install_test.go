@@ -12,6 +12,15 @@ import (
 	"github.com/elmhuangyu/dotman/pkg/state"
 )
 
+func installForTest(modules []config.ModuleConfig, rootVars map[string]string, mkdir, force bool, dotfilesDir string) (*InstallResult, error) {
+	return InstallWithConfig(modules, &InstallConfig{
+		Mkdir:     mkdir,
+		Force:     force,
+		Vars:      rootVars,
+		StatePath: dotfilesDir,
+	})
+}
+
 func TestInstall(t *testing.T) {
 	tempDir := t.TempDir()
 
@@ -49,7 +58,7 @@ func TestInstall(t *testing.T) {
 		os.RemoveAll(targetDir)
 		os.MkdirAll(targetDir, 0755)
 
-		result, err := Install(modules, map[string]string{}, false, false, "")
+		result, err := installForTest(modules, map[string]string{}, false, false, "")
 		require.NoError(t, err)
 		assert.True(t, result.IsSuccess)
 		assert.Len(t, result.CreatedLinks, 2)
@@ -93,7 +102,7 @@ func TestInstall(t *testing.T) {
 		err = os.Symlink(sourceFile2, targetFile2)
 		require.NoError(t, err)
 
-		result, err := Install(modules, map[string]string{}, false, false, "")
+		result, err := installForTest(modules, map[string]string{}, false, false, "")
 		require.NoError(t, err)
 		assert.True(t, result.IsSuccess)
 		assert.Len(t, result.CreatedLinks, 0)
@@ -113,7 +122,7 @@ func TestInstall(t *testing.T) {
 		err := os.WriteFile(targetFile1, []byte("existing file"), 0644)
 		require.NoError(t, err)
 
-		result, err := Install(modules, map[string]string{}, false, false, "")
+		result, err := installForTest(modules, map[string]string{}, false, false, "")
 		require.NoError(t, err)
 		assert.False(t, result.IsSuccess)
 		assert.Len(t, result.CreatedLinks, 0)
@@ -133,7 +142,7 @@ func TestInstall(t *testing.T) {
 			},
 		}
 
-		result, err := Install(nestedModules, map[string]string{}, false, false, "")
+		result, err := installForTest(nestedModules, map[string]string{}, false, false, "")
 		require.NoError(t, err)
 		assert.False(t, result.IsSuccess)
 		assert.Len(t, result.CreatedLinks, 0)
@@ -152,7 +161,7 @@ func TestInstall(t *testing.T) {
 			},
 		}
 
-		result, err := Install(mkdirModules, map[string]string{}, true, false, "")
+		result, err := installForTest(mkdirModules, map[string]string{}, true, false, "")
 		require.NoError(t, err)
 		assert.True(t, result.IsSuccess)
 		assert.Len(t, result.CreatedLinks, 2)
@@ -209,7 +218,7 @@ func TestInstallForceMode(t *testing.T) {
 	}
 
 	t.Run("force mode backs up existing files and creates symlinks", func(t *testing.T) {
-		result, err := Install(modules, map[string]string{}, false, true, "") // force = true
+		result, err := installForTest(modules, map[string]string{}, false, true, "") // force = true
 		require.NoError(t, err)
 		assert.True(t, result.IsSuccess)
 		assert.Len(t, result.CreatedLinks, 2)
@@ -301,7 +310,7 @@ func TestInstallStateFileHandling(t *testing.T) {
 		require.NoError(t, err)
 
 		// Run installation with state file
-		result, err := Install(modules, map[string]string{}, false, false, dotfilesDir)
+		result, err := installForTest(modules, map[string]string{}, false, false, dotfilesDir)
 		require.NoError(t, err)
 		assert.True(t, result.IsSuccess)
 		assert.Len(t, result.SkippedLinks, 2)
@@ -354,12 +363,12 @@ func TestInstallStateFileHandling(t *testing.T) {
 		require.NoError(t, err)
 
 		// Run installation twice to test duplicate handling
-		result1, err := Install(modules, map[string]string{}, false, false, dotfilesDir)
+		result1, err := installForTest(modules, map[string]string{}, false, false, dotfilesDir)
 		require.NoError(t, err)
 		assert.True(t, result1.IsSuccess)
 		assert.Len(t, result1.SkippedLinks, 2)
 
-		result2, err := Install(modules, map[string]string{}, false, false, dotfilesDir)
+		result2, err := installForTest(modules, map[string]string{}, false, false, dotfilesDir)
 		require.NoError(t, err)
 		assert.True(t, result2.IsSuccess)
 		assert.Len(t, result2.SkippedLinks, 2)
@@ -418,7 +427,7 @@ func TestInstallTemplateFiles(t *testing.T) {
 			"HOME": "/home/testuser",
 		}
 
-		result, err := Install(modules, vars, false, false, "")
+		result, err := installForTest(modules, vars, false, false, "")
 		require.NoError(t, err)
 		assert.True(t, result.IsSuccess)
 		assert.Len(t, result.CreatedLinks, 1)     // regular file

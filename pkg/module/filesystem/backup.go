@@ -3,7 +3,6 @@ package filesystem
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 )
 
 // BackupManager handles backup operations
@@ -90,31 +89,4 @@ func (bm *BackupManager) createBackupByMoving(target string) (string, error) {
 	}
 
 	return backupPath, nil
-}
-
-// ListBackups finds all backup files for a given target
-func (bm *BackupManager) ListBackups(target string) ([]string, error) {
-	dir := filepath.Dir(target)
-	base := filepath.Base(target)
-
-	var backups []string
-
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read directory: %w", err)
-	}
-
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-
-		name := entry.Name()
-		// Check if it's a backup of the target file
-		if name == base+".bak" || (len(name) > len(base)+5 && name[:len(base)+5] == base+".bak.") {
-			backups = append(backups, filepath.Join(dir, name))
-		}
-	}
-
-	return backups, nil
 }

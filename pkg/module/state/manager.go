@@ -38,24 +38,5 @@ func (sm *DefaultStateManager) AddMapping(stateFile *state.StateFile, source, ta
 
 // RemoveMappings removes file mappings from the state file by target paths
 func (sm *DefaultStateManager) RemoveMappings(stateFile *state.StateFile, targets []string) error {
-	if len(targets) == 0 {
-		return nil
-	}
-
-	// Create a set of targets to remove for efficient lookup
-	targetSet := make(map[string]bool)
-	for _, target := range targets {
-		targetSet[target] = true
-	}
-
-	// Filter out mappings that match the targets
-	var remainingFiles []state.FileMapping
-	for _, mapping := range stateFile.Files {
-		if !targetSet[mapping.Target] {
-			remainingFiles = append(remainingFiles, mapping)
-		}
-	}
-
-	stateFile.Files = remainingFiles
-	return nil
+	return state.RemoveMappings(stateFile, targets)
 }

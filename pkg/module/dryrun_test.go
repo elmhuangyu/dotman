@@ -366,3 +366,20 @@ func TestDryRunLogOutput(t *testing.T) {
 		LogValidateResult(result)
 	})
 }
+
+func TestLogValidateResultDoesNotMutateBackingArray(t *testing.T) {
+	backing := make([]FileOperation, 1, 4)
+	backing[0] = FileOperation{Type: OperationForceLink, Source: "a", Target: "b"}
+	result := &ValidateResult{
+		ForceLinkOperations: backing[:1],
+		ForceTemplateOps: []FileOperation{
+			{Type: OperationForceTemplate, Source: "c", Target: "d"},
+		},
+	}
+
+	LogValidateResult(result)
+
+	// The backing array beyond len(ForceLinkOperations) must not be overwritten.
+	extended := backing[:2]
+	assert.Empty(t, extended[1].Target, "LogValidateResult mutated ForceLinkOperations backing array")
+}

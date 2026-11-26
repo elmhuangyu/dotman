@@ -93,7 +93,7 @@ func validateDirectoryStructure(dir string, mkdir bool, protectedDir string) err
 // ownedOperation decides whether an existing target is owned by dotman according to the
 // state file (owned is the state entry for this target) and can therefore be handled
 // without treating it as a conflict.
-func ownedOperation(source, target string, isTemplate bool, vars map[string]string, info os.FileInfo, owned *dotmanState.FileMapping) (FileOperation, bool) {
+func ownedOperation(source, target string, isTemplate bool, vars map[string]string, info os.FileInfo, owned *dotmanState.FileMapping, renderer template.TemplateRenderer) (FileOperation, bool) {
 	absSource, err := filepath.Abs(source)
 	if err != nil {
 		return FileOperation{}, false
@@ -108,7 +108,7 @@ func ownedOperation(source, target string, isTemplate bool, vars map[string]stri
 			return FileOperation{}, false // modified by the user: real conflict
 		}
 		if owned.Source == absSource {
-			if rendered, err := template.NewRenderer().Render(source, vars); err == nil && fmt.Sprintf("%x", sha1.Sum(rendered)) == current {
+			if rendered, err := renderer.Render(source, vars); err == nil && fmt.Sprintf("%x", sha1.Sum(rendered)) == current {
 				return FileOperation{Type: OperationSkip, Source: source, Target: target, Description: "generated file is up to date"}, true
 			}
 		}
@@ -129,7 +129,7 @@ func ownedOperation(source, target string, isTemplate bool, vars map[string]stri
 }
 
 // validateFileMappingOwned is validateFileMapping aware of the existing state entry for target.
-func validateFileMappingOwned(source, target string, isTemplate bool, vars map[string]string, owned *dotmanState.FileMapping) (FileOperation, error) {
+func validateFileMappingOwned(source, target string, isTemplate bool, vars map[string]string, owned *dotmanState.FileMapping, renderer template.TemplateRenderer) (FileOperation, error) {
 	// Check if source file exists
 	if _, err := os.Stat(source); os.IsNotExist(err) {
 		return FileOperation{}, fmt.Errorf("source file does not exist: %s", source)
@@ -147,7 +147,6 @@ func validateFileMappingOwned(source, target string, isTemplate bool, vars map[s
 
 	// For templates, validate template syntax and variables
 	if isTemplate {
-		renderer := template.NewRenderer()
 		if err := renderer.Validate(source, vars); err != nil {
 			return FileOperation{}, fmt.Errorf("template validation failed: %w", err)
 		}
@@ -177,7 +176,7 @@ func validateFileMappingOwned(source, target string, isTemplate bool, vars map[s
 	}
 
 	if owned != nil {
-		if op, ok := ownedOperation(source, target, isTemplate, vars, targetInfo, owned); ok {
+		if op, ok := ownedOperation(source, target, isTemplate, vars, targetInfo, owned, renderer); ok {
 			return op, nil
 		}
 	}
@@ -245,7 +244,7 @@ func validateFileMappingOwned(source, target string, isTemplate bool, vars map[s
 }
 
 // validateInstallation performs dry-run validation of the installation
-func validateInstallation(modules []config.ModuleConfig, vars map[string]string, mkdir bool, stateFile *dotmanState.StateFile) (*struct {
+func validateInstallation(modules []config.ModuleConfig, vars map[string]string, mkdir bool, stateFile *dotmanState.StateFile, renderer template.TemplateRenderer) (*struct {
 	IsValid    bool
 	Mappings   *FileMapping
 	Errors     []string
@@ -310,7 +309,7 @@ func validateInstallation(modules []config.ModuleConfig, vars map[string]string,
 		if abs, err := filepath.Abs(target); err == nil {
 			owned = ownedByTarget[abs]
 		}
-		operation, err := validateFileMappingOwned(source, target, mapping.IsTemplate(source), vars, owned)
+		operation, err := validateFileMappingOwned(source, target, mapping.IsTemplate(source), vars, owned, renderer)
 		if err != nil {
 			result.IsValid = false
 			result.Errors = append(result.Errors, fmt.Sprintf("validation error for %s -> %s: %v", source, target, err))
@@ -331,6 +330,14 @@ func Validate(modules []config.ModuleConfig, vars map[string]string, mkdir bool,
 // ValidateWithState is Validate taking the existing installation state into account:
 // targets owned by dotman (per state) are not treated as conflicts.
 func ValidateWithState(modules []config.ModuleConfig, vars map[string]string, mkdir bool, force bool, stateFile *dotmanState.StateFile) (*ValidateResult, error) {
+	return ValidateWithRenderer(modules, vars, mkdir, force, stateFile, template.NewRenderer())
+}
+
+// ValidateWithRenderer is ValidateWithState using a caller-supplied TemplateRenderer.
+func ValidateWithRenderer(modules []config.ModuleConfig, vars map[string]string, mkdir bool, force bool, stateFile *dotmanState.StateFile, renderer template.TemplateRenderer) (*ValidateResult, error) {
+	if renderer == nil {
+		renderer = template.NewRenderer()
+	}
 	log := logger.GetLogger()
 
 	log.Info().Int("modules", len(modules)).Msg("Starting validation")
@@ -352,7 +359,7 @@ func ValidateWithState(modules []config.ModuleConfig, vars map[string]string, mk
 	}
 
 	// Validate file mappings
-	validation, err := validateInstallation(modules, vars, mkdir, stateFile)
+	validation, err := validateInstallation(modules, vars, mkdir, stateFile, renderer)
 	if err != nil {
 		return nil, fmt.Errorf("validation failed: %w", err)
 	}
@@ -449,7 +456,9 @@ func LogValidateResult(result *ValidateResult) {
 	log.Info().Msg(result.Summary)
 
 	// Log conflicts (these are the most important details)
-	forceOps := append(result.ForceLinkOperations, result.ForceTemplateOps...)
+	forceOps := make([]FileOperation, 0, len(result.ForceLinkOperations)+len(result.ForceTemplateOps))
+	forceOps = append(forceOps, result.ForceLinkOperations...)
+	forceOps = append(forceOps, result.ForceTemplateOps...)
 	if len(forceOps) > 0 {
 		log.Warn().Msg("Conflicts found:")
 		for _, op := range forceOps {

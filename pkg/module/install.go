@@ -17,18 +17,6 @@ type InstallResult struct {
 	SkippedLinks     []FileOperation
 }
 
-// Install performs the actual installation of dotfiles by creating symlinks and generating template files
-func Install(modules []config.ModuleConfig, rootVars map[string]string, mkdir bool, force bool, dotfilesDir string) (*InstallResult, error) {
-	config := &InstallConfig{
-		Mkdir:     mkdir,
-		Force:     force,
-		DryRun:    false,
-		Vars:      rootVars,
-		StatePath: dotfilesDir,
-	}
-	return InstallWithConfig(modules, config)
-}
-
 // InstallWithConfig performs installation using the provided configuration
 func InstallWithConfig(modules []config.ModuleConfig, config *InstallConfig) (*InstallResult, error) {
 	// Initialize dependencies

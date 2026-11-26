@@ -67,7 +67,7 @@ func (i *Installer) Install(req *InstallRequest) (*InstallResult, error) {
 	}
 
 	// First validate the installation
-	validation, err := ValidateWithState(req.Modules, req.RootVars, req.Mkdir, req.Force, stateFile)
+	validation, err := ValidateWithRenderer(req.Modules, req.RootVars, req.Mkdir, req.Force, stateFile, i.template)
 	if err != nil {
 		return nil, fmt.Errorf("validation failed: %w", err)
 	}
@@ -118,20 +118,14 @@ func (i *Installer) Install(req *InstallRequest) (*InstallResult, error) {
 	}
 
 	// Perform the installation of symlinks
-	if err := i.installSymlinks(validation.CreateOperations, symlinkMgr, req.Mkdir, stateFile, statePath, result); err != nil {
-		return result, err
-	}
+	i.installSymlinks(validation.CreateOperations, symlinkMgr, req.Mkdir, stateFile, statePath, result)
 
 	// Perform template file generation
-	if err := i.installTemplates(validation.CreateTemplateOps, req.RootVars, req.Mkdir, stateFile, statePath, result); err != nil {
-		return result, err
-	}
+	i.installTemplates(validation.CreateTemplateOps, req.RootVars, req.Mkdir, stateFile, statePath, result)
 
 	// Handle force operations (both links and templates)
 	if req.Force {
-		if err := i.handleForceOperations(validation.ForceLinkOperations, validation.ForceTemplateOps, symlinkMgr, backupMgr, req.RootVars, req.Mkdir, stateFile, statePath, result); err != nil {
-			return result, err
-		}
+		i.handleForceOperations(validation.ForceLinkOperations, validation.ForceTemplateOps, symlinkMgr, backupMgr, req.RootVars, req.Mkdir, stateFile, statePath, result)
 	}
 
 	// Generate summary
@@ -147,7 +141,7 @@ func (i *Installer) Install(req *InstallRequest) (*InstallResult, error) {
 }
 
 // installSymlinks installs regular symlinks
-func (i *Installer) installSymlinks(ops []FileOperation, symlinkMgr *filesystem.SymlinkManager, mkdir bool, stateFile *dotmanState.StateFile, statePath string, result *InstallResult) error {
+func (i *Installer) installSymlinks(ops []FileOperation, symlinkMgr *filesystem.SymlinkManager, mkdir bool, stateFile *dotmanState.StateFile, statePath string, result *InstallResult) {
 	log := logger.GetLogger()
 
 	for _, operation := range ops {
@@ -173,12 +167,10 @@ func (i *Installer) installSymlinks(ops []FileOperation, symlinkMgr *filesystem.
 			break
 		}
 	}
-
-	return nil
 }
 
 // installTemplates installs template files
-func (i *Installer) installTemplates(ops []FileOperation, vars map[string]string, mkdir bool, stateFile *dotmanState.StateFile, statePath string, result *InstallResult) error {
+func (i *Installer) installTemplates(ops []FileOperation, vars map[string]string, mkdir bool, stateFile *dotmanState.StateFile, statePath string, result *InstallResult) {
 	log := logger.GetLogger()
 
 	for _, operation := range ops {
@@ -206,12 +198,10 @@ func (i *Installer) installTemplates(ops []FileOperation, vars map[string]string
 			break
 		}
 	}
-
-	return nil
 }
 
 // handleForceOperations handles force operations for both links and templates
-func (i *Installer) handleForceOperations(forceLinkOps, forceTemplateOps []FileOperation, symlinkMgr *filesystem.SymlinkManager, backupMgr *filesystem.BackupManager, vars map[string]string, mkdir bool, stateFile *dotmanState.StateFile, statePath string, result *InstallResult) error {
+func (i *Installer) handleForceOperations(forceLinkOps, forceTemplateOps []FileOperation, symlinkMgr *filesystem.SymlinkManager, backupMgr *filesystem.BackupManager, vars map[string]string, mkdir bool, stateFile *dotmanState.StateFile, statePath string, result *InstallResult) {
 	log := logger.GetLogger()
 
 	// Handle force link operations
@@ -271,8 +261,6 @@ func (i *Installer) handleForceOperations(forceLinkOps, forceTemplateOps []FileO
 			break
 		}
 	}
-
-	return nil
 }
 
 // createTemplateFile creates a template file by rendering the template and writing to target

@@ -77,6 +77,9 @@ func (config *ModuleConfig) validate() error {
 		if ignore == "" {
 			return fmt.Errorf("ignores[%d] cannot be empty", i)
 		}
+		if err := validateIgnorePattern(ignore); err != nil {
+			return fmt.Errorf("ignores[%d]: %w", i, err)
+		}
 	}
 
 	return nil

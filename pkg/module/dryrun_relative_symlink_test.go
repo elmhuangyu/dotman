@@ -24,7 +24,7 @@ func TestValidateFileMapping_RelativeSymlinkResolvedFromLinkDir(t *testing.T) {
 	// CWD differs from the link directory, so a CWD-relative resolution would mismatch.
 	t.Chdir(t.TempDir())
 
-	op, err := validateFileMapping(source, target, false, nil)
+	op, err := validateFileMappingOwned(source, target, false, nil, nil)
 	require.NoError(t, err)
 	assert.Equal(t, OperationSkip, op.Type)
 }

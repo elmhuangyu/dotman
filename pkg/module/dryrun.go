@@ -103,7 +103,7 @@ func ownedOperation(source, target string, isTemplate bool, vars map[string]stri
 		if owned.Type != dotmanState.TypeGenerated || owned.SHA1 == "" || !info.Mode().IsRegular() {
 			return FileOperation{}, false
 		}
-		current, err := calculateSHA1(target)
+		current, err := dotmanState.CalculateSHA1(target)
 		if err != nil || current != owned.SHA1 {
 			return FileOperation{}, false // modified by the user: real conflict
 		}
@@ -295,9 +295,12 @@ func validateInstallation(modules []config.ModuleConfig, vars map[string]string,
 			continue
 		}
 		checkedDirs[dir] = true
-		if err := validateDirectoryStructure(dir, mkdir); err != nil {
-			result.IsValid = false
-			result.Errors = append(result.Errors, fmt.Sprintf("target %s: %v", target, err))
+		for _, m := range modules {
+			if err := validateDirectoryStructure(dir, mkdir, m.Dir); err != nil {
+				result.IsValid = false
+				result.Errors = append(result.Errors, fmt.Sprintf("target %s: %v", target, err))
+				break
+			}
 		}
 	}
 

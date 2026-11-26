@@ -356,7 +356,7 @@ func (i *Installer) removeStaleEntries(stateFile *dotmanState.StateFile, statePa
 				continue
 			}
 			if m.SHA1 != "" {
-				if cur, err := calculateSHA1(m.Target); err != nil || cur != m.SHA1 {
+				if cur, err := dotmanState.CalculateSHA1(m.Target); err != nil || cur != m.SHA1 {
 					if _, err := backupMgr.CreateBackup(m.Target); err != nil {
 						failures = append(failures, fmt.Errorf("failed to back up modified generated file %s: %w", m.Target, err))
 						continue

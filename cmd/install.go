@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -30,14 +31,6 @@ differentially: links that are no longer configured are removed, correct ones ar
 If validation fails, the existing installation is left untouched.`,
 	SilenceUsage:  true,
 	SilenceErrors: true,
-	PreRunE: func(cmd *cobra.Command, args []string) error {
-		// Validate mutually exclusive flags
-		if dryRunFlag && forceFlag {
-			return fmt.Errorf("only one of --dry-run or --force can be used at a time")
-		}
-
-		return nil
-	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		dotfilesDir, err := getDotfilesDir()
 		if err != nil {
@@ -52,10 +45,15 @@ func install(dotfilesDir string, dryRun, force, mkdir bool) error {
 	log := logger.GetLogger()
 
 	// Log which mode we're running in
+	if force {
+		mkdir = true
+	}
 	if dryRun {
 		log.Info().Msg("Running in dry-run mode - no changes will be made")
+		if force {
+			log.Info().Msg("Force mode - existing files would be overwritten")
+		}
 	} else if force {
-		mkdir = true
 		log.Info().Msg("Running in force mode - existing files will be overwritten")
 	}
 
@@ -118,10 +116,39 @@ func install(dotfilesDir string, dryRun, force, mkdir bool) error {
 	log.Info().Msg(installResult.Summary)
 
 	if !installResult.IsSuccess {
+		if !force {
+			if conflicts := listConflicts(dotfilesDir, cfg.Modules, vars, mkdir); len(conflicts) > 0 {
+				for _, c := range conflicts {
+					log.Error().Msgf("Conflict: %s", c)
+				}
+				return fmt.Errorf("installation failed: %v (use --force to overwrite; conflicting files: %s)",
+					installResult.Errors, strings.Join(conflicts, ", "))
+			}
+		}
 		return fmt.Errorf("installation failed: %v", installResult.Errors)
 	}
 
 	return nil
+}
+
+// listConflicts returns the target paths that would be overwritten by an install.
+func listConflicts(dotfilesDir string, modules []config.ModuleConfig, vars map[string]string, mkdir bool) []string {
+	stateFile, err := dotmanState.LoadStateFile(filepath.Join(dotfilesDir, "state.yaml"))
+	if err != nil {
+		stateFile = nil
+	}
+	result, err := module.ValidateWithState(modules, vars, mkdir, false, stateFile)
+	if err != nil || result == nil {
+		return nil
+	}
+	var targets []string
+	for _, op := range result.ForceLinkOperations {
+		targets = append(targets, op.Target)
+	}
+	for _, op := range result.ForceTemplateOps {
+		targets = append(targets, op.Target)
+	}
+	return targets
 }
 
 func init() {

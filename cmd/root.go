@@ -27,7 +27,12 @@ It provides commands to install and uninstall dotfile configurations.`,
 			logger.SetDebugMode()
 		}
 
-		// Log startup info
+		// Only install/uninstall need the dotfiles directory; help, completion
+		// and --version must work on a fresh machine.
+		if !needsDotfilesDir(cmd) {
+			return nil
+		}
+
 		log := logger.GetLogger()
 		_, err := getDotfilesDir()
 		if err != nil {
@@ -36,6 +41,15 @@ It provides commands to install and uninstall dotfile configurations.`,
 		}
 		return nil
 	},
+}
+
+// needsDotfilesDir reports whether cmd requires the dotfiles directory to exist.
+func needsDotfilesDir(cmd *cobra.Command) bool {
+	switch cmd.Name() {
+	case "install", "uninstall":
+		return true
+	}
+	return false
 }
 
 // Execute adds all child commands to the root command and sets flags appropriately.

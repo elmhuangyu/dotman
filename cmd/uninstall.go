@@ -137,7 +137,3 @@ func uninstall(dotfilesDir string) error {
 
 	return nil
 }
-
-func init() {
-	rootCmd.AddCommand(uninstallCmd)
-}

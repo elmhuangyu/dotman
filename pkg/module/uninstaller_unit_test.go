@@ -506,3 +506,48 @@ func TestUninstaller_Uninstall(t *testing.T) {
 		})
 	}
 }
+
+// TestUninstaller_Uninstall_FailureSetsIsSuccessFalse verifies failed removals are reported as failure
+func TestUninstaller_Uninstall_FailureSetsIsSuccessFalse(t *testing.T) {
+	tests := []struct {
+		name     string
+		fileType string
+	}{
+		{name: "failed symlink removal", fileType: dotmanState.TypeLink},
+		{name: "failed generated file removal", fileType: dotmanState.TypeGenerated},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tempDir := t.TempDir()
+			source := filepath.Join(tempDir, "source.txt")
+			target := filepath.Join(tempDir, "target.txt")
+			require.NoError(t, os.WriteFile(source, []byte("content"), 0644))
+			if tt.fileType == dotmanState.TypeLink {
+				require.NoError(t, os.Symlink(source, target))
+			} else {
+				require.NoError(t, os.WriteFile(target, []byte("content"), 0644))
+			}
+
+			sf := dotmanState.NewStateFile()
+			sf.AddFileMapping(source, target, tt.fileType)
+
+			realOp := filesystem.NewOperator()
+			fo := &MockFileOperator{
+				FileExistsFunc: realOp.FileExists,
+				IsSymlinkFunc:  realOp.IsSymlink,
+				ReadlinkFunc:   realOp.Readlink,
+				RemoveFileFunc: func(path string) error { return errors.New("permission denied") },
+			}
+			sm := &MockStateManager{
+				LoadFunc: func(path string) (*dotmanState.StateFile, error) { return sf, nil },
+			}
+
+			result, err := (&Uninstaller{fileOp: fo, stateMgr: sm}).Uninstall(&UninstallRequest{DotfilesDir: tempDir})
+			require.NoError(t, err)
+			assert.False(t, result.IsSuccess)
+			assert.NotEmpty(t, result.FailedRemovals)
+			assert.Contains(t, result.Summary, "completed with errors")
+		})
+	}
+}

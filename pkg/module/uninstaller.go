@@ -94,6 +94,11 @@ func (u *Uninstaller) Uninstall(req *UninstallRequest) (*UninstallResult, error)
 		// Don't fail the operation, but log the warning
 	}
 
+	// Any failed removal or recorded error means the uninstall did not fully succeed
+	if len(result.FailedRemovals) > 0 || len(result.Errors) > 0 {
+		result.IsSuccess = false
+	}
+
 	// Generate summary
 	u.generateSummary(result)
 

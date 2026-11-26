@@ -53,13 +53,21 @@ func (config *ModuleConfig) validate() error {
 		return fmt.Errorf("target_dir field is required")
 	}
 
-	// Expand $HOME if present
-	if strings.HasPrefix(config.TargetDir, "$HOME") {
+	// Expand a leading ~, $HOME or ${HOME} path component
+	if needsHome(config.TargetDir) {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return fmt.Errorf("failed to get home directory: %w", err)
 		}
-		config.TargetDir = strings.Replace(config.TargetDir, "$HOME", home, 1)
+		config.TargetDir = expandHome(config.TargetDir, home)
+	}
+
+	// Accept a trailing slash
+	if len(config.TargetDir) > 1 {
+		config.TargetDir = strings.TrimRight(config.TargetDir, "/")
+		if config.TargetDir == "" {
+			config.TargetDir = "/"
+		}
 	}
 
 	// target_dir must be an absolute path

@@ -2,10 +2,13 @@ package state
 
 import (
 	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/goccy/go-yaml"
 
@@ -50,33 +53,142 @@ func LoadStateFile(path string) (*StateFile, error) {
 	return &stateFile, nil
 }
 
-// SaveStateFile saves the state file to the given path atomically
-func SaveStateFile(path string, stateFile *StateFile) error {
-	// Ensure directory exists
+// StateFilePath returns the XDG state file path for a given dotfiles directory.
+// Each dotfiles directory gets a distinct subdirectory keyed by a SHA-256 hash
+// of its canonical path so multiple dotfiles repositories do not collide.
+func StateFilePath(dotfilesDir string) (string, error) {
+	baseDir := os.Getenv("XDG_STATE_HOME")
+	if baseDir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("failed to resolve home directory for state path: %w", err)
+		}
+		baseDir = filepath.Join(home, ".local", "state")
+	}
+
+	absDir, err := filepath.Abs(dotfilesDir)
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve dotfiles directory %s: %w", dotfilesDir, err)
+	}
+	if resolved, err := filepath.EvalSymlinks(absDir); err == nil {
+		absDir = resolved
+	}
+
+	sum := sha256.Sum256([]byte(absDir))
+	key := hex.EncodeToString(sum[:])[:16]
+	return filepath.Join(baseDir, "dotman", key, "state.yaml"), nil
+}
+
+// ResolveStatePath returns the XDG state file path for dotfilesDir and performs
+// a one-time migration from a legacy <dotfilesDir>/state.yaml if present.
+func ResolveStatePath(dotfilesDir string) (string, error) {
+	newPath, err := StateFilePath(dotfilesDir)
+	if err != nil {
+		return "", err
+	}
+
+	if _, err := os.Stat(newPath); err == nil {
+		return newPath, nil
+	} else if !os.IsNotExist(err) {
+		return "", fmt.Errorf("failed to stat state file %s: %w", newPath, err)
+	}
+
+	legacyPath := filepath.Join(dotfilesDir, "state.yaml")
+	if _, err := os.Stat(legacyPath); err != nil {
+		if os.IsNotExist(err) {
+			return newPath, nil
+		}
+		return "", fmt.Errorf("failed to stat legacy state file %s: %w", legacyPath, err)
+	}
+
+	data, err := os.ReadFile(legacyPath)
+	if err != nil {
+		return "", fmt.Errorf("failed to read legacy state file %s: %w", legacyPath, err)
+	}
+
+	if err := writeFileAtomic(newPath, data, 0644); err != nil {
+		return "", fmt.Errorf("failed to migrate state file to %s: %w", newPath, err)
+	}
+	if err := os.Remove(legacyPath); err != nil {
+		return "", fmt.Errorf("migrated state file to %s but failed to remove legacy file %s: %w", newPath, legacyPath, err)
+	}
+
+	log := logger.GetLogger()
+	log.Info().Str("from", legacyPath).Str("to", newPath).Msg("Migrated state file to XDG state directory")
+	return newPath, nil
+}
+
+// LockStateFile acquires an exclusive advisory lock on <statePath>.lock and
+// returns an unlock function.
+func LockStateFile(statePath string) (func(), error) {
+	dir := filepath.Dir(statePath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return nil, fmt.Errorf("failed to create state directory for lock: %w", err)
+	}
+
+	lockPath := statePath + ".lock"
+	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0644)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open state lock file %s: %w", lockPath, err)
+	}
+
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("failed to lock state file %s: %w", lockPath, err)
+	}
+
+	return func() {
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = f.Close()
+	}, nil
+}
+
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("failed to create state directory: %w", err)
 	}
 
+	tmp, err := os.CreateTemp(dir, ".state-*.yaml.tmp")
+	if err != nil {
+		return fmt.Errorf("failed to create temporary state file: %w", err)
+	}
+	tempPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tempPath)
+		}
+	}()
+
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("failed to write temporary state file: %w", err)
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("failed to chmod temporary state file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("failed to close temporary state file: %w", err)
+	}
+
+	if err := os.Rename(tempPath, path); err != nil {
+		return fmt.Errorf("failed to rename state file: %w", err)
+	}
+	cleanup = false
+	return nil
+}
+
+// SaveStateFile saves the state file to the given path atomically
+func SaveStateFile(path string, stateFile *StateFile) error {
 	// Marshal to YAML
 	data, err := yaml.Marshal(stateFile)
 	if err != nil {
 		return fmt.Errorf("failed to marshal state file: %w", err)
 	}
 
-	// Write to temporary file first
-	tempPath := path + ".tmp"
-	if err := os.WriteFile(tempPath, data, 0644); err != nil {
-		return fmt.Errorf("failed to write temporary state file: %w", err)
-	}
-
-	// Atomic rename
-	if err := os.Rename(tempPath, path); err != nil {
-		os.Remove(tempPath) // Clean up temp file
-		return fmt.Errorf("failed to rename state file: %w", err)
-	}
-
-	return nil
+	return writeFileAtomic(path, data, 0644)
 }
 
 // NewStateFile creates a new state file with the current version

@@ -58,7 +58,20 @@ func TestUninstaller_UninstallSymlinks(t *testing.T) {
 			},
 			expectedResult: func(t *testing.T, result *UninstallResult) {
 				assert.Len(t, result.RemovedLinks, 1) // Only valid symlink removed
-				assert.Len(t, result.SkippedLinks, 1) // Invalid symlink skipped
+				assert.Len(t, result.SkippedLinks, 1) // Wrong-target symlink skipped
+			},
+		},
+		{
+			name: "cleans up missing symlink as stale entry",
+			stateFile: func() *dotmanState.StateFile {
+				sf := dotmanState.NewStateFile()
+				sf.AddFileMapping("/source/missing.txt", "/target/missing.txt", dotmanState.TypeLink)
+				return sf
+			}(),
+			setupMocks: func(fo *MockFileOperator, sm *MockStateManager) {},
+			expectedResult: func(t *testing.T, result *UninstallResult) {
+				assert.Len(t, result.RemovedLinks, 0)
+				assert.Len(t, result.SkippedLinks, 0)
 			},
 		},
 		{
@@ -144,7 +157,10 @@ func TestUninstaller_UninstallSymlinks(t *testing.T) {
 					if tt.name == "skip invalid symlinks" && i == 1 {
 						// Only create the second symlink
 						require.NoError(t, os.Symlink(sourcePath, targetPath))
-					} else if tt.name != "skip invalid symlinks" {
+					} else if tt.name == "skip invalid symlinks" {
+						// Create symlink pointing to a different source so it is invalid (not missing)
+						require.NoError(t, os.Symlink(filepath.Join(tempDir, "other.txt"), targetPath))
+					} else if tt.name != "cleans up missing symlink as stale entry" {
 						// Create all symlinks for other tests
 						require.NoError(t, os.Symlink(sourcePath, targetPath))
 					}
@@ -152,7 +168,7 @@ func TestUninstaller_UninstallSymlinks(t *testing.T) {
 			}
 
 			// Call method
-			err := uninstaller.uninstallSymlinks(
+			staleTargets, err := uninstaller.uninstallSymlinks(
 				tt.stateFile,
 				symlinkMgr,
 				result,
@@ -164,6 +180,11 @@ func TestUninstaller_UninstallSymlinks(t *testing.T) {
 				assert.Contains(t, err.Error(), tt.expectedError)
 			} else {
 				assert.NoError(t, err)
+				if tt.name == "cleans up missing symlink as stale entry" {
+					assert.Len(t, staleTargets, 1)
+				} else {
+					assert.Empty(t, staleTargets)
+				}
 				if tt.expectedResult != nil {
 					tt.expectedResult(t, result)
 				}
@@ -239,7 +260,7 @@ func TestUninstaller_UninstallGeneratedFiles(t *testing.T) {
 			},
 		},
 		{
-			name: "skip non-existent generated files",
+			name: "cleans up non-existent generated files as stale",
 			stateFile: func() *dotmanState.StateFile {
 				sf := dotmanState.NewStateFile()
 				sf.AddFileMapping("/source/config.dot-tmpl", "/target/config", dotmanState.TypeGenerated)
@@ -252,7 +273,7 @@ func TestUninstaller_UninstallGeneratedFiles(t *testing.T) {
 			},
 			expectedResult: func(t *testing.T, result *UninstallResult) {
 				assert.Len(t, result.RemovedGenerated, 0)
-				assert.Len(t, result.SkippedGenerated, 1)
+				assert.Len(t, result.SkippedGenerated, 0)
 			},
 		},
 	}
@@ -306,7 +327,7 @@ func TestUninstaller_UninstallGeneratedFiles(t *testing.T) {
 					require.NoError(t, os.MkdirAll(targetDir, 0755))
 
 					// Create target file with content (except for non-existent test)
-					if tt.name != "skip non-existent generated files" {
+					if tt.name != "cleans up non-existent generated files as stale" {
 						content := "rendered content"
 						if tt.name == "generated file with SHA1 mismatch creates backup" {
 							content = "modified content" // Different content to trigger backup
@@ -327,7 +348,7 @@ func TestUninstaller_UninstallGeneratedFiles(t *testing.T) {
 			}
 
 			// Call method
-			err := uninstaller.uninstallGeneratedFiles(
+			staleTargets, err := uninstaller.uninstallGeneratedFiles(
 				tt.stateFile,
 				backupMgr,
 				result,
@@ -339,6 +360,11 @@ func TestUninstaller_UninstallGeneratedFiles(t *testing.T) {
 				assert.Contains(t, err.Error(), tt.expectedError)
 			} else {
 				assert.NoError(t, err)
+				if tt.name == "cleans up non-existent generated files as stale" {
+					assert.Equal(t, []string{tempDir + "/target/config"}, staleTargets)
+				} else {
+					assert.Empty(t, staleTargets)
+				}
 				if tt.expectedResult != nil {
 					tt.expectedResult(t, result)
 				}

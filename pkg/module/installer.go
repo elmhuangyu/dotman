@@ -20,6 +20,7 @@ type InstallRequest struct {
 	RootVars    map[string]string
 	Mkdir       bool
 	Force       bool
+	IgnoreState bool
 	DotfilesDir string
 }
 
@@ -55,14 +56,27 @@ func (i *Installer) Install(req *InstallRequest) (*InstallResult, error) {
 	var err error
 
 	if req.DotfilesDir != "" {
-		statePath = filepath.Join(req.DotfilesDir, "state.yaml")
-		stateFile, err = i.stateMgr.Load(statePath)
+		statePath, err = dotmanState.ResolveStatePath(req.DotfilesDir)
 		if err != nil {
-			log.Warn().Err(err).Msg("Failed to load state file, continuing without state logging")
-			stateFile = nil
+			return nil, fmt.Errorf("failed to resolve state path: %w", err)
 		}
-		if stateFile == nil {
+		unlock, err := dotmanState.LockStateFile(statePath)
+		if err != nil {
+			return nil, fmt.Errorf("failed to lock state file: %w", err)
+		}
+		defer unlock()
+
+		if req.IgnoreState {
+			log.Warn().Str("state_path", statePath).Msg("Ignoring existing state file due to --ignore-state")
 			stateFile = dotmanState.NewStateFile()
+		} else {
+			stateFile, err = i.stateMgr.Load(statePath)
+			if err != nil {
+				return nil, fmt.Errorf("failed to load state file %s: %w (fix or remove the state file, or pass --ignore-state to proceed without it)", statePath, err)
+			}
+			if stateFile == nil {
+				stateFile = dotmanState.NewStateFile()
+			}
 		}
 	}
 
@@ -94,10 +108,27 @@ func (i *Installer) Install(req *InstallRequest) (*InstallResult, error) {
 		return result, nil
 	}
 
+	stateDirty := false
+	saveState := func() {
+		if !stateDirty || stateFile == nil || statePath == "" {
+			return
+		}
+		if err := i.stateMgr.Save(statePath, stateFile); err != nil {
+			log.Warn().Err(err).Msg("Failed to save state file")
+		} else {
+			stateDirty = false
+		}
+	}
+	defer saveState()
+
 	// Validation passed: from here on we apply changes. Remove only the state entries
 	// that are no longer part of the new mapping.
 	if stateFile != nil {
-		if err := i.removeStaleEntries(stateFile, statePath, validation, symlinkMgr, backupMgr); err != nil {
+		dirty, err := i.removeStaleEntries(stateFile, validation, symlinkMgr, backupMgr)
+		if dirty {
+			stateDirty = true
+		}
+		if err != nil {
 			return nil, fmt.Errorf("cleanup of previous installation failed: %w", err)
 		}
 	}
@@ -109,24 +140,31 @@ func (i *Installer) Install(req *InstallRequest) (*InstallResult, error) {
 		if stateFile != nil && !hasMapping(stateFile, operation.Source, operation.Target) {
 			if err := i.stateMgr.AddMapping(stateFile, operation.Source, operation.Target, dotmanState.TypeLink); err != nil {
 				log.Warn().Err(err).Msg("Failed to add mapping to state file for skipped operation")
-			}
-			if err := i.stateMgr.Save(statePath, stateFile); err != nil {
-				log.Warn().Err(err).Msg("Failed to save state file for skipped operation")
+			} else {
+				stateDirty = true
 			}
 		}
 		log.Info().Str("source", operation.Source).Str("target", operation.Target).Msg("Skipped (correct symlink already exists)")
 	}
 
 	// Perform the installation of symlinks
-	i.installSymlinks(validation.CreateOperations, symlinkMgr, req.Mkdir, stateFile, statePath, result)
+	if i.installSymlinks(validation.CreateOperations, symlinkMgr, req.Mkdir, stateFile, statePath, result) {
+		stateDirty = true
+	}
 
 	// Perform template file generation
-	i.installTemplates(validation.CreateTemplateOps, req.RootVars, req.Mkdir, stateFile, statePath, result)
+	if i.installTemplates(validation.CreateTemplateOps, req.RootVars, req.Mkdir, stateFile, statePath, result) {
+		stateDirty = true
+	}
 
 	// Handle force operations (both links and templates)
 	if req.Force {
-		i.handleForceOperations(validation.ForceLinkOperations, validation.ForceTemplateOps, symlinkMgr, backupMgr, req.RootVars, req.Mkdir, stateFile, statePath, result)
+		if i.handleForceOperations(validation.ForceLinkOperations, validation.ForceTemplateOps, symlinkMgr, backupMgr, req.RootVars, req.Mkdir, stateFile, statePath, result) {
+			stateDirty = true
+		}
 	}
+
+	saveState()
 
 	// Generate summary
 	if result.IsSuccess {
@@ -140,9 +178,10 @@ func (i *Installer) Install(req *InstallRequest) (*InstallResult, error) {
 	return result, nil
 }
 
-// installSymlinks installs regular symlinks
-func (i *Installer) installSymlinks(ops []FileOperation, symlinkMgr *filesystem.SymlinkManager, mkdir bool, stateFile *dotmanState.StateFile, statePath string, result *InstallResult) {
+// installSymlinks installs regular symlinks and reports whether stateFile was modified.
+func (i *Installer) installSymlinks(ops []FileOperation, symlinkMgr *filesystem.SymlinkManager, mkdir bool, stateFile *dotmanState.StateFile, _ string, result *InstallResult) bool {
 	log := logger.GetLogger()
+	dirty := false
 
 	for _, operation := range ops {
 
@@ -154,9 +193,8 @@ func (i *Installer) installSymlinks(ops []FileOperation, symlinkMgr *filesystem.
 			if stateFile != nil {
 				if err := i.stateMgr.AddMapping(stateFile, operation.Source, operation.Target, dotmanState.TypeLink); err != nil {
 					log.Warn().Err(err).Msg("Failed to add mapping to state file")
-				}
-				if err := i.stateMgr.Save(statePath, stateFile); err != nil {
-					log.Warn().Err(err).Msg("Failed to save state file")
+				} else {
+					dirty = true
 				}
 			}
 		}
@@ -167,11 +205,14 @@ func (i *Installer) installSymlinks(ops []FileOperation, symlinkMgr *filesystem.
 			break
 		}
 	}
+
+	return dirty
 }
 
-// installTemplates installs template files
-func (i *Installer) installTemplates(ops []FileOperation, vars map[string]string, mkdir bool, stateFile *dotmanState.StateFile, statePath string, result *InstallResult) {
+// installTemplates installs template files and reports whether stateFile was modified.
+func (i *Installer) installTemplates(ops []FileOperation, vars map[string]string, mkdir bool, stateFile *dotmanState.StateFile, _ string, result *InstallResult) bool {
 	log := logger.GetLogger()
+	dirty := false
 
 	for _, operation := range ops {
 		if err := i.createTemplateFile(operation.Source, operation.Target, vars, mkdir); err != nil {
@@ -185,9 +226,8 @@ func (i *Installer) installTemplates(ops []FileOperation, vars map[string]string
 				}
 				if err := i.stateMgr.AddMapping(stateFile, operation.Source, operation.Target, dotmanState.TypeGenerated); err != nil {
 					log.Warn().Err(err).Msg("Failed to add mapping to state file for template")
-				}
-				if err := i.stateMgr.Save(statePath, stateFile); err != nil {
-					log.Warn().Err(err).Msg("Failed to save state file for template")
+				} else {
+					dirty = true
 				}
 			}
 			result.CreatedTemplates = append(result.CreatedTemplates, operation)
@@ -198,11 +238,14 @@ func (i *Installer) installTemplates(ops []FileOperation, vars map[string]string
 			break
 		}
 	}
+
+	return dirty
 }
 
-// handleForceOperations handles force operations for both links and templates
-func (i *Installer) handleForceOperations(forceLinkOps, forceTemplateOps []FileOperation, symlinkMgr *filesystem.SymlinkManager, backupMgr *filesystem.BackupManager, vars map[string]string, mkdir bool, stateFile *dotmanState.StateFile, statePath string, result *InstallResult) {
+// handleForceOperations handles force operations for both links and templates and reports whether stateFile was modified.
+func (i *Installer) handleForceOperations(forceLinkOps, forceTemplateOps []FileOperation, symlinkMgr *filesystem.SymlinkManager, backupMgr *filesystem.BackupManager, vars map[string]string, mkdir bool, stateFile *dotmanState.StateFile, _ string, result *InstallResult) bool {
 	log := logger.GetLogger()
+	dirty := false
 
 	// Handle force link operations
 	for _, operation := range forceLinkOps {
@@ -218,9 +261,8 @@ func (i *Installer) handleForceOperations(forceLinkOps, forceTemplateOps []FileO
 			if stateFile != nil {
 				if err := i.stateMgr.AddMapping(stateFile, operation.Source, operation.Target, dotmanState.TypeLink); err != nil {
 					log.Warn().Err(err).Msg("Failed to add mapping to state file")
-				}
-				if err := i.stateMgr.Save(statePath, stateFile); err != nil {
-					log.Warn().Err(err).Msg("Failed to save state file")
+				} else {
+					dirty = true
 				}
 			}
 			result.CreatedLinks = append(result.CreatedLinks, operation)
@@ -248,9 +290,8 @@ func (i *Installer) handleForceOperations(forceLinkOps, forceTemplateOps []FileO
 				}
 				if err := i.stateMgr.AddMapping(stateFile, operation.Source, operation.Target, dotmanState.TypeGenerated); err != nil {
 					log.Warn().Err(err).Msg("Failed to add mapping to state file for template")
-				}
-				if err := i.stateMgr.Save(statePath, stateFile); err != nil {
-					log.Warn().Err(err).Msg("Failed to save state file for template")
+				} else {
+					dirty = true
 				}
 			}
 			result.CreatedTemplates = append(result.CreatedTemplates, operation)
@@ -261,6 +302,8 @@ func (i *Installer) handleForceOperations(forceLinkOps, forceTemplateOps []FileO
 			break
 		}
 	}
+
+	return dirty
 }
 
 // createTemplateFile creates a template file by rendering the template and writing to target
@@ -313,7 +356,7 @@ func hasMapping(stateFile *dotmanState.StateFile, source, target string) bool {
 // removeStaleEntries removes the installed files tracked in state that are not part of
 // the new mapping. Entries that are still wanted are left alone. Any failure to remove an
 // entry is returned as an error (the failed entry stays in state).
-func (i *Installer) removeStaleEntries(stateFile *dotmanState.StateFile, statePath string, validation *ValidateResult, symlinkMgr *filesystem.SymlinkManager, backupMgr *filesystem.BackupManager) error {
+func (i *Installer) removeStaleEntries(stateFile *dotmanState.StateFile, validation *ValidateResult, symlinkMgr *filesystem.SymlinkManager, backupMgr *filesystem.BackupManager) (bool, error) {
 	log := logger.GetLogger()
 
 	keep := make(map[string]bool)
@@ -376,14 +419,13 @@ func (i *Installer) removeStaleEntries(stateFile *dotmanState.StateFile, statePa
 		dropTargets = append(dropTargets, m.Target)
 	}
 
+	dirty := false
 	if len(dropTargets) > 0 {
 		if err := i.stateMgr.RemoveMappings(stateFile, dropTargets); err != nil {
-			return fmt.Errorf("failed to update state: %w", err)
+			return false, fmt.Errorf("failed to update state: %w", err)
 		}
-		if err := i.stateMgr.Save(statePath, stateFile); err != nil {
-			return fmt.Errorf("failed to save state file: %w", err)
-		}
+		dirty = true
 	}
 
-	return errors.Join(failures...)
+	return dirty, errors.Join(failures...)
 }

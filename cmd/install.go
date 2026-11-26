@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -14,9 +13,10 @@ import (
 )
 
 var (
-	dryRunFlag bool
-	forceFlag  bool
-	mkdirFlag  bool
+	dryRunFlag      bool
+	forceFlag       bool
+	mkdirFlag       bool
+	ignoreStateFlag bool
 )
 
 // installCmd represents the install command
@@ -36,12 +36,16 @@ If validation fails, the existing installation is left untouched.`,
 		if err != nil {
 			return err
 		}
-		return install(dotfilesDir, dryRunFlag, forceFlag, mkdirFlag)
+		return installWithOptions(dotfilesDir, dryRunFlag, forceFlag, mkdirFlag, ignoreStateFlag)
 	},
 }
 
 // install performs the dotfiles installation
 func install(dotfilesDir string, dryRun, force, mkdir bool) error {
+	return installWithOptions(dotfilesDir, dryRun, force, mkdir, false)
+}
+
+func installWithOptions(dotfilesDir string, dryRun, force, mkdir, ignoreState bool) error {
 	log := logger.GetLogger()
 
 	// Log which mode we're running in
@@ -74,10 +78,16 @@ func install(dotfilesDir string, dryRun, force, mkdir bool) error {
 
 	// Perform dry-run validation
 	if dryRun {
-		stateFile, err := dotmanState.LoadStateFile(filepath.Join(dotfilesDir, "state.yaml"))
-		if err != nil {
-			log.Warn().Err(err).Msg("Failed to load state file, validating without state")
-			stateFile = nil
+		var stateFile *dotmanState.StateFile
+		if !ignoreState {
+			statePath, err := dotmanState.ResolveStatePath(dotfilesDir)
+			if err != nil {
+				return fmt.Errorf("failed to resolve state path: %w", err)
+			}
+			stateFile, err = dotmanState.LoadStateFile(statePath)
+			if err != nil {
+				return fmt.Errorf("failed to load state file %s: %w (fix or remove the state file, or pass --ignore-state to proceed without it)", statePath, err)
+			}
 		}
 		result, err := module.ValidateWithState(cfg.Modules, vars, mkdir, force, stateFile)
 		if err != nil {
@@ -99,10 +109,11 @@ func install(dotfilesDir string, dryRun, force, mkdir bool) error {
 
 	// Create install configuration
 	installConfig := &module.InstallConfig{
-		Mkdir:     mkdir,
-		Force:     force,
-		Vars:      vars,
-		StatePath: dotfilesDir,
+		Mkdir:       mkdir,
+		Force:       force,
+		IgnoreState: ignoreState,
+		Vars:        vars,
+		StatePath:   dotfilesDir,
 	}
 
 	// Perform installation using the new configuration
@@ -116,7 +127,7 @@ func install(dotfilesDir string, dryRun, force, mkdir bool) error {
 
 	if !installResult.IsSuccess {
 		if !force {
-			if conflicts := listConflicts(dotfilesDir, cfg.Modules, vars, mkdir); len(conflicts) > 0 {
+			if conflicts := listConflicts(dotfilesDir, cfg.Modules, vars, mkdir, ignoreState); len(conflicts) > 0 {
 				for _, c := range conflicts {
 					log.Error().Msgf("Conflict: %s", c)
 				}
@@ -131,10 +142,14 @@ func install(dotfilesDir string, dryRun, force, mkdir bool) error {
 }
 
 // listConflicts returns the target paths that would be overwritten by an install.
-func listConflicts(dotfilesDir string, modules []config.ModuleConfig, vars map[string]string, mkdir bool) []string {
-	stateFile, err := dotmanState.LoadStateFile(filepath.Join(dotfilesDir, "state.yaml"))
-	if err != nil {
-		stateFile = nil
+func listConflicts(dotfilesDir string, modules []config.ModuleConfig, vars map[string]string, mkdir, ignoreState bool) []string {
+	var stateFile *dotmanState.StateFile
+	if !ignoreState {
+		if statePath, err := dotmanState.StateFilePath(dotfilesDir); err == nil {
+			if loaded, err := dotmanState.LoadStateFile(statePath); err == nil {
+				stateFile = loaded
+			}
+		}
 	}
 	result, err := module.ValidateWithState(modules, vars, mkdir, false, stateFile)
 	if err != nil || result == nil {
@@ -154,4 +169,5 @@ func init() {
 	installCmd.Flags().BoolVar(&dryRunFlag, "dry-run", false, "Show what would be installed without making changes")
 	installCmd.Flags().BoolVarP(&forceFlag, "force", "f", false, "Force installation by overwriting existing files")
 	installCmd.Flags().BoolVar(&mkdirFlag, "mkdir", false, "Create missing target directories during installation")
+	installCmd.Flags().BoolVar(&ignoreStateFlag, "ignore-state", false, "Ignore an unreadable or corrupted state file")
 }

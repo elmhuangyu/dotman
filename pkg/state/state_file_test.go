@@ -3,6 +3,7 @@ package state
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -214,4 +215,85 @@ func TestAddFileMapping(t *testing.T) {
 		assert.Equal(t, TypeGenerated, stateFile.Files[0].Type)
 		assert.Empty(t, stateFile.Files[0].SHA1) // SHA1 should be empty on error
 	})
+}
+
+func TestStateFilePath_MultipleRepos(t *testing.T) {
+	xdgState := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", xdgState)
+
+	repoA := filepath.Join(t.TempDir(), "dotfiles-a")
+	repoB := filepath.Join(t.TempDir(), "dotfiles-b")
+	require.NoError(t, os.MkdirAll(repoA, 0755))
+	require.NoError(t, os.MkdirAll(repoB, 0755))
+
+	pathA, err := StateFilePath(repoA)
+	require.NoError(t, err)
+	pathB, err := StateFilePath(repoB)
+	require.NoError(t, err)
+
+	assert.NotEqual(t, pathA, pathB)
+	assert.Contains(t, pathA, filepath.Join(xdgState, "dotman"))
+	assert.Contains(t, pathB, filepath.Join(xdgState, "dotman"))
+
+	// Calling again for the same repo is deterministic
+	pathA2, err := StateFilePath(repoA)
+	require.NoError(t, err)
+	assert.Equal(t, pathA, pathA2)
+}
+
+func TestResolveStatePath_Migration(t *testing.T) {
+	xdgState := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", xdgState)
+
+	dotfilesDir := t.TempDir()
+	legacyPath := filepath.Join(dotfilesDir, "state.yaml")
+
+	sf := NewStateFile()
+	sf.AddFileMapping("/src/a", "/tgt/a", TypeLink)
+	require.NoError(t, SaveStateFile(legacyPath, sf))
+
+	resolvedPath, err := ResolveStatePath(dotfilesDir)
+	require.NoError(t, err)
+
+	expectedPath, err := StateFilePath(dotfilesDir)
+	require.NoError(t, err)
+	assert.Equal(t, expectedPath, resolvedPath)
+
+	// New path exists with migrated content; legacy path was removed.
+	assert.NoFileExists(t, legacyPath)
+	migrated, err := LoadStateFile(resolvedPath)
+	require.NoError(t, err)
+	require.NotNil(t, migrated)
+	require.Len(t, migrated.Files, 1)
+	assert.Equal(t, "/tgt/a", migrated.Files[0].Target)
+
+	// Subsequent call does not fail or overwrite when new path already exists.
+	resolvedPath2, err := ResolveStatePath(dotfilesDir)
+	require.NoError(t, err)
+	assert.Equal(t, resolvedPath, resolvedPath2)
+}
+
+func TestSaveStateFile_ConcurrentWithLock(t *testing.T) {
+	statePath := filepath.Join(t.TempDir(), "state.yaml")
+
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			unlock, err := LockStateFile(statePath)
+			require.NoError(t, err)
+			defer unlock()
+
+			sf := NewStateFile()
+			sf.AddFileMapping("/src/file", "/tgt/file", TypeLink)
+			require.NoError(t, SaveStateFile(statePath, sf))
+		}()
+	}
+	wg.Wait()
+
+	loaded, err := LoadStateFile(statePath)
+	require.NoError(t, err)
+	require.NotNil(t, loaded)
+	assert.Len(t, loaded.Files, 1)
 }

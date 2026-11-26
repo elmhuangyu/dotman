@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/elmhuangyu/dotman/pkg/state"
 )
 
 func setupConflict(t *testing.T) (dotfilesDir, targetFile string) {
@@ -26,6 +28,7 @@ func setupConflict(t *testing.T) (dotfilesDir, targetFile string) {
 }
 
 func TestInstallDryRunWithForceChangesNothing(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	dotfilesDir, targetFile := setupConflict(t)
 
 	require.NoError(t, install(dotfilesDir, true, true, false))
@@ -36,7 +39,9 @@ func TestInstallDryRunWithForceChangesNothing(t *testing.T) {
 	info, err := os.Lstat(targetFile)
 	require.NoError(t, err)
 	assert.Zero(t, info.Mode()&os.ModeSymlink)
-	assert.NoFileExists(t, filepath.Join(dotfilesDir, "state.yaml"))
+	statePath, err := state.StateFilePath(dotfilesDir)
+	require.NoError(t, err)
+	assert.NoFileExists(t, statePath)
 }
 
 func TestInstallConflictErrorListsFiles(t *testing.T) {

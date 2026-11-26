@@ -295,6 +295,7 @@ func TestInstallStateFileHandling(t *testing.T) {
 	}
 
 	t.Run("skipped files are recorded in state file", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		// Clean target directory
 		os.RemoveAll(targetDir)
 		os.MkdirAll(targetDir, 0755)
@@ -316,7 +317,8 @@ func TestInstallStateFileHandling(t *testing.T) {
 		assert.Len(t, result.SkippedLinks, 2)
 
 		// Check state file contains skipped files
-		statePath := filepath.Join(dotfilesDir, "state.yaml")
+		statePath, err := state.StateFilePath(dotfilesDir)
+		require.NoError(t, err)
 		stateFile, err := state.LoadStateFile(statePath)
 		require.NoError(t, err)
 		require.NotNil(t, stateFile)
@@ -350,6 +352,7 @@ func TestInstallStateFileHandling(t *testing.T) {
 	})
 
 	t.Run("state file avoids duplicates for skipped files", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		// Clean target directory
 		os.RemoveAll(targetDir)
 		os.MkdirAll(targetDir, 0755)
@@ -374,7 +377,8 @@ func TestInstallStateFileHandling(t *testing.T) {
 		assert.Len(t, result2.SkippedLinks, 2)
 
 		// Check state file contains only two entries (no duplicates)
-		statePath := filepath.Join(dotfilesDir, "state.yaml")
+		statePath, err := state.StateFilePath(dotfilesDir)
+		require.NoError(t, err)
 		stateFile, err := state.LoadStateFile(statePath)
 		require.NoError(t, err)
 		require.NotNil(t, stateFile)

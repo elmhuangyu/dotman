@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/elmhuangyu/dotman/pkg/state"
 )
 
 func TestInstallUninstallIntegration(t *testing.T) {
@@ -44,12 +46,14 @@ ignores: []`)
 	require.NoError(t, err)
 
 	t.Run("install calls uninstall when not in dry-run mode", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		// Clean up any existing state
-		statePath := filepath.Join(dotfilesDir, "state.yaml")
+		statePath, err := state.StateFilePath(dotfilesDir)
+		require.NoError(t, err)
 		os.Remove(statePath)
 
 		// First, create an existing installation by running install once
-		err := install(dotfilesDir, false, false, true)
+		err = install(dotfilesDir, false, false, true)
 		require.NoError(t, err)
 
 		// Verify that symlinks were created
@@ -77,12 +81,14 @@ ignores: []`)
 	})
 
 	t.Run("install skips uninstall in dry-run mode", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		// Clean up any existing state
-		statePath := filepath.Join(dotfilesDir, "state.yaml")
+		statePath, err := state.StateFilePath(dotfilesDir)
+		require.NoError(t, err)
 		os.Remove(statePath)
 
 		// Create an initial installation
-		err := install(dotfilesDir, false, false, true)
+		err = install(dotfilesDir, false, false, true)
 		require.NoError(t, err)
 
 		// Verify state file exists
@@ -98,21 +104,28 @@ ignores: []`)
 		assert.NoError(t, err)
 	})
 
-	t.Run("install handles uninstall errors gracefully", func(t *testing.T) {
+	t.Run("install fails on corrupted state unless ignore-state is set", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		// Clean up any existing state
-		statePath := filepath.Join(dotfilesDir, "state.yaml")
-		os.Remove(statePath)
+		statePath, err := state.StateFilePath(dotfilesDir)
+		require.NoError(t, err)
+		require.NoError(t, os.MkdirAll(filepath.Dir(statePath), 0755))
 
-		// Create a corrupted state file that will cause uninstall to fail
+		// Create a corrupted state file
 		corruptedState := "invalid: yaml: content"
 		err = os.WriteFile(statePath, []byte(corruptedState), 0644)
 		require.NoError(t, err)
 
-		// Run install - should handle uninstall error gracefully and proceed
+		// Run install without --ignore-state: must fail and suggest --ignore-state
 		err = install(dotfilesDir, false, false, true)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "--ignore-state")
+
+		// Run install with --ignore-state: succeeds
+		err = installWithOptions(dotfilesDir, false, false, true, true)
 		require.NoError(t, err)
 
-		// Verify that installation still succeeded
+		// Verify that installation succeeded
 		targetFile1 := filepath.Join(targetDir, "file1.txt")
 		targetFile2 := filepath.Join(targetDir, "file2.txt")
 
@@ -121,8 +134,10 @@ ignores: []`)
 	})
 
 	t.Run("install with no previous installation", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		// Clean up any existing state
-		statePath := filepath.Join(dotfilesDir, "state.yaml")
+		statePath, err := state.StateFilePath(dotfilesDir)
+		require.NoError(t, err)
 		os.Remove(statePath)
 
 		// Remove any existing symlinks
@@ -132,7 +147,7 @@ ignores: []`)
 		os.Remove(targetFile2)
 
 		// Run install with no previous installation
-		err := install(dotfilesDir, false, false, true)
+		err = install(dotfilesDir, false, false, true)
 		require.NoError(t, err)
 
 		// Verify that installation succeeded
@@ -171,7 +186,9 @@ ignores: []`)
 	require.NoError(t, err)
 
 	// Ensure state file does not exist
-	statePath := filepath.Join(dotfilesDir, "state.yaml")
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	statePath, err := state.StateFilePath(dotfilesDir)
+	require.NoError(t, err)
 	_, err = os.Stat(statePath)
 	assert.True(t, os.IsNotExist(err))
 
@@ -214,8 +231,10 @@ ignores: []`)
 	require.NoError(t, err)
 
 	t.Run("install with force flag", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		// Clean up any existing state
-		statePath := filepath.Join(dotfilesDir, "state.yaml")
+		statePath, err := state.StateFilePath(dotfilesDir)
+		require.NoError(t, err)
 		os.Remove(statePath)
 
 		// Create a conflicting file at target location
@@ -237,8 +256,10 @@ ignores: []`)
 	})
 
 	t.Run("install with mkdir flag", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		// Clean up any existing state and target
-		statePath := filepath.Join(dotfilesDir, "state.yaml")
+		statePath, err := state.StateFilePath(dotfilesDir)
+		require.NoError(t, err)
 		os.Remove(statePath)
 		os.RemoveAll(targetDir)
 
@@ -257,8 +278,10 @@ ignores: []`)
 	})
 
 	t.Run("install with conflicting files after uninstall cleanup", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		// Clean up any existing state
-		statePath := filepath.Join(dotfilesDir, "state.yaml")
+		statePath, err := state.StateFilePath(dotfilesDir)
+		require.NoError(t, err)
 		os.Remove(statePath)
 
 		// First installation

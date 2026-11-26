@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/elmhuangyu/dotman/pkg/state"
 )
 
 // setupModule writes a module with the given files (path -> content).
@@ -50,6 +52,7 @@ func TestInstall_FailedValidationKeepsExistingInstallation(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			tmp := t.TempDir()
 			dotfilesDir := filepath.Join(tmp, "dotfiles")
 			targetDir := filepath.Join(tmp, "target")
@@ -57,7 +60,8 @@ func TestInstall_FailedValidationKeepsExistingInstallation(t *testing.T) {
 			setupModule(t, dotfilesDir, "old", targetDir, map[string]string{"old.txt": "old"})
 
 			require.NoError(t, install(dotfilesDir, false, false, false))
-			statePath := filepath.Join(dotfilesDir, "state.yaml")
+			statePath, err := state.StateFilePath(dotfilesDir)
+			require.NoError(t, err)
 			stateBefore, err := os.ReadFile(statePath)
 			require.NoError(t, err)
 			require.Contains(t, string(stateBefore), "old.txt")
@@ -77,6 +81,7 @@ func TestInstall_FailedValidationKeepsExistingInstallation(t *testing.T) {
 }
 
 func TestInstall_DifferentialApply(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	tmp := t.TempDir()
 	dotfilesDir := filepath.Join(tmp, "dotfiles")
 	targetDir := filepath.Join(tmp, "target")
@@ -108,7 +113,9 @@ func TestInstall_DifferentialApply(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "v=two", string(content))
 
-	st, err := os.ReadFile(filepath.Join(dotfilesDir, "state.yaml"))
+	statePath, err := state.StateFilePath(dotfilesDir)
+	require.NoError(t, err)
+	st, err := os.ReadFile(statePath)
 	require.NoError(t, err)
 	assert.NotContains(t, string(st), "drop.txt")
 	assert.Contains(t, string(st), "keep.txt")

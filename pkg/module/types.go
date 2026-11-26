@@ -23,10 +23,11 @@ type OperationResult struct {
 
 // InstallConfig contains configuration for install operations
 type InstallConfig struct {
-	Mkdir     bool              `json:"mkdir"`
-	Force     bool              `json:"force"`
-	Vars      map[string]string `json:"vars,omitempty"`
-	StatePath string            `json:"state_path"`
+	Mkdir       bool              `json:"mkdir"`
+	Force       bool              `json:"force"`
+	IgnoreState bool              `json:"ignore_state"`
+	Vars        map[string]string `json:"vars,omitempty"`
+	StatePath   string            `json:"state_path"`
 }
 
 // UninstallConfig contains configuration for uninstall operations

@@ -49,6 +49,7 @@ func TestInstallUninstallCycle(t *testing.T) {
 	}
 
 	t.Run("full install and uninstall cycle", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		// Clean target directory
 		os.RemoveAll(targetDir)
 		os.MkdirAll(targetDir, 0755)
@@ -70,7 +71,8 @@ func TestInstallUninstallCycle(t *testing.T) {
 		assert.FileExists(t, targetFile3)
 
 		// Verify state file was created
-		statePath := filepath.Join(dotfilesDir, "state.yaml")
+		statePath, err := state.StateFilePath(dotfilesDir)
+		require.NoError(t, err)
 		stateFile, err := state.LoadStateFile(statePath)
 		require.NoError(t, err)
 		require.NotNil(t, stateFile)
@@ -96,6 +98,7 @@ func TestInstallUninstallCycle(t *testing.T) {
 	})
 
 	t.Run("install with existing symlinks then uninstall", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		// Clean target directory
 		os.RemoveAll(targetDir)
 		os.MkdirAll(targetDir, 0755)
@@ -131,7 +134,8 @@ func TestInstallUninstallCycle(t *testing.T) {
 		assert.Len(t, installResult.SkippedLinks, 3)
 
 		// Verify state file contains skipped files
-		statePath := filepath.Join(dotfilesDir, "state.yaml")
+		statePath, err := state.StateFilePath(dotfilesDir)
+		require.NoError(t, err)
 		stateFile, err := state.LoadStateFile(statePath)
 		require.NoError(t, err)
 		require.NotNil(t, stateFile)
@@ -157,6 +161,7 @@ func TestInstallUninstallCycle(t *testing.T) {
 	})
 
 	t.Run("install with force mode then uninstall", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		// Clean target directory
 		os.RemoveAll(targetDir)
 		os.MkdirAll(targetDir, 0755)
@@ -192,7 +197,8 @@ func TestInstallUninstallCycle(t *testing.T) {
 		assert.FileExists(t, backupFile3)
 
 		// Verify state file contains created symlinks (should be 3 including wrong.txt)
-		statePath := filepath.Join(dotfilesDir, "state.yaml")
+		statePath, err := state.StateFilePath(dotfilesDir)
+		require.NoError(t, err)
 		stateFile, err := state.LoadStateFile(statePath)
 		require.NoError(t, err)
 		require.NotNil(t, stateFile)
@@ -250,6 +256,7 @@ func TestUninstallWithModifiedSymlinks(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("uninstall skips modified symlinks with warnings", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		// Clean target directory
 		os.RemoveAll(targetDir)
 		os.MkdirAll(targetDir, 0755)
@@ -313,7 +320,8 @@ func TestUninstallWithModifiedSymlinks(t *testing.T) {
 		assert.FileExists(t, targetFile2)
 
 		// Verify state file still contains both entries
-		statePath := filepath.Join(dotfilesDir, "state.yaml")
+		statePath, err := state.StateFilePath(dotfilesDir)
+		require.NoError(t, err)
 		stateFile, err := state.LoadStateFile(statePath)
 		require.NoError(t, err)
 		require.NotNil(t, stateFile)
@@ -354,7 +362,9 @@ func TestMultipleInstallUninstallCycles(t *testing.T) {
 	}
 
 	t.Run("multiple install/uninstall cycles work correctly", func(t *testing.T) {
-		statePath := filepath.Join(dotfilesDir, "state.yaml")
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		statePath, err := state.StateFilePath(dotfilesDir)
+		require.NoError(t, err)
 		targetFile1 := filepath.Join(targetDir, "file1.txt")
 		targetFile2 := filepath.Join(targetDir, "file2.txt")
 

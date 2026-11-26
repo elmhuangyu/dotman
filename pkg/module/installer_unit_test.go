@@ -419,15 +419,13 @@ func TestInstaller_Install(t *testing.T) {
 					return nil, errors.New("state file not found")
 				}
 			},
-			expectedResult: func(t *testing.T, result *InstallResult) {
-				// State file loading failure should not prevent installation
-				assert.True(t, result.IsSuccess)
-			},
+			expectedError: "failed to load state file",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			// Setup mocks
 			mockFileOp := &MockFileOperator{}
 			mockTemplateRenderer := &MockTemplateRenderer{}

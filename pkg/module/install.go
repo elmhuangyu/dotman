@@ -33,6 +33,7 @@ func InstallWithConfig(modules []config.ModuleConfig, config *InstallConfig) (*I
 		RootVars:    config.Vars,
 		Mkdir:       config.Mkdir,
 		Force:       config.Force,
+		IgnoreState: config.IgnoreState,
 		DotfilesDir: config.StatePath,
 	}
 

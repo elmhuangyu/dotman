@@ -3,7 +3,6 @@ package module
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"github.com/rs/zerolog"
 
@@ -51,7 +50,16 @@ func (u *Uninstaller) Uninstall(req *UninstallRequest) (*UninstallResult, error)
 	log := logger.GetLogger()
 
 	// Load state file
-	statePath := filepath.Join(req.DotfilesDir, "state.yaml")
+	statePath, err := dotmanState.ResolveStatePath(req.DotfilesDir)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve state path: %w", err)
+	}
+	unlock, err := dotmanState.LockStateFile(statePath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to lock state file: %w", err)
+	}
+	defer unlock()
+
 	stateFile, err := u.stateMgr.Load(statePath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load state file: %w", err)
@@ -77,17 +85,21 @@ func (u *Uninstaller) Uninstall(req *UninstallRequest) (*UninstallResult, error)
 	backupMgr := filesystem.NewBackupManager(u.fileOp)
 
 	// Process symlinks
-	if err := u.uninstallSymlinks(stateFile, symlinkMgr, result); err != nil {
+	staleLinks, err := u.uninstallSymlinks(stateFile, symlinkMgr, result)
+	if err != nil {
 		return nil, fmt.Errorf("failed to uninstall symlinks: %w", err)
 	}
 
 	// Process generated files
-	if err := u.uninstallGeneratedFiles(stateFile, backupMgr, result); err != nil {
+	staleGenerated, err := u.uninstallGeneratedFiles(stateFile, backupMgr, result)
+	if err != nil {
 		return nil, fmt.Errorf("failed to uninstall generated files: %w", err)
 	}
 
-	// Update state file to remove successfully uninstalled entries
-	if err := u.updateStateFile(statePath, stateFile, result, log); err != nil {
+	staleTargets := append(staleLinks, staleGenerated...)
+
+	// Update state file to remove successfully uninstalled and stale entries
+	if err := u.updateStateFile(statePath, stateFile, result, staleTargets, log); err != nil {
 		log.Warn().Err(err).Msg("Failed to update state file after uninstallation")
 		// Don't fail the operation, but log the warning
 	}
@@ -103,8 +115,10 @@ func (u *Uninstaller) Uninstall(req *UninstallRequest) (*UninstallResult, error)
 	return result, nil
 }
 
-// uninstallSymlinks processes all symlink mappings in the state file
-func (u *Uninstaller) uninstallSymlinks(stateFile *dotmanState.StateFile, symlinkMgr *filesystem.SymlinkManager, result *UninstallResult) error {
+// uninstallSymlinks processes all symlink mappings in the state file and returns
+// targets whose symlinks no longer exist on disk so their stale state entries can be cleaned up.
+func (u *Uninstaller) uninstallSymlinks(stateFile *dotmanState.StateFile, symlinkMgr *filesystem.SymlinkManager, result *UninstallResult) ([]string, error) {
+	var staleTargets []string
 	for _, fileMapping := range stateFile.Files {
 
 		if fileMapping.Type != dotmanState.TypeLink {
@@ -119,7 +133,12 @@ func (u *Uninstaller) uninstallSymlinks(stateFile *dotmanState.StateFile, symlin
 		}
 
 		// Validate symlink before removal
-		if err := u.validateBeforeRemoval(fileMapping, symlinkMgr, result, operation); err != nil {
+		stale, err := u.validateBeforeRemoval(fileMapping, symlinkMgr, result, operation)
+		if stale {
+			staleTargets = append(staleTargets, fileMapping.Target)
+			continue
+		}
+		if err != nil {
 			continue // Skip this symlink, error already recorded
 		}
 
@@ -133,11 +152,13 @@ func (u *Uninstaller) uninstallSymlinks(stateFile *dotmanState.StateFile, symlin
 		log.Debug().Str("target", fileMapping.Target).Msg("Successfully removed symlink")
 	}
 
-	return nil
+	return staleTargets, nil
 }
 
-// uninstallGeneratedFiles processes all generated file mappings in the state file
-func (u *Uninstaller) uninstallGeneratedFiles(stateFile *dotmanState.StateFile, backupMgr *filesystem.BackupManager, result *UninstallResult) error {
+// uninstallGeneratedFiles processes all generated file mappings in the state file and returns
+// targets that no longer exist on disk so their stale state entries can be cleaned up.
+func (u *Uninstaller) uninstallGeneratedFiles(stateFile *dotmanState.StateFile, backupMgr *filesystem.BackupManager, result *UninstallResult) ([]string, error) {
+	var staleTargets []string
 	for _, fileMapping := range stateFile.Files {
 
 		if fileMapping.Type != dotmanState.TypeGenerated {
@@ -154,6 +175,12 @@ func (u *Uninstaller) uninstallGeneratedFiles(stateFile *dotmanState.StateFile, 
 		// Validate generated file before removal
 		validationResult := u.validateGeneratedFile(fileMapping)
 		if !validationResult.IsValid {
+			if validationResult.Reason == "target file does not exist" {
+				log := logger.GetLogger()
+				log.Info().Str("target", fileMapping.Target).Msg("Target generated file no longer exists, removing stale state entry")
+				staleTargets = append(staleTargets, fileMapping.Target)
+				continue
+			}
 			result.SkippedGenerated = append(result.SkippedGenerated, OperationResult{
 				Type:     operation.Type,
 				Source:   operation.Source,
@@ -184,11 +211,12 @@ func (u *Uninstaller) uninstallGeneratedFiles(stateFile *dotmanState.StateFile, 
 		log.Debug().Str("target", fileMapping.Target).Msg("Successfully removed generated file")
 	}
 
-	return nil
+	return staleTargets, nil
 }
 
-// validateBeforeRemoval validates a symlink before removal
-func (u *Uninstaller) validateBeforeRemoval(fileMapping dotmanState.FileMapping, symlinkMgr *filesystem.SymlinkManager, result *UninstallResult, operation FileOperation) error {
+// validateBeforeRemoval validates a symlink before removal.
+// It returns stale=true if the target no longer exists on disk.
+func (u *Uninstaller) validateBeforeRemoval(fileMapping dotmanState.FileMapping, symlinkMgr *filesystem.SymlinkManager, result *UninstallResult, operation FileOperation) (bool, error) {
 	isValid, reason, err := symlinkMgr.ValidateSymlink(fileMapping.Target, fileMapping.Source)
 	if err != nil {
 		reason = fmt.Sprintf("failed to validate symlink: %v", err)
@@ -196,6 +224,11 @@ func (u *Uninstaller) validateBeforeRemoval(fileMapping dotmanState.FileMapping,
 	}
 
 	if !isValid {
+		if reason == "target file does not exist" {
+			log := logger.GetLogger()
+			log.Info().Str("target", fileMapping.Target).Msg("Target symlink no longer exists, removing stale state entry")
+			return true, nil
+		}
 		result.SkippedLinks = append(result.SkippedLinks, OperationResult{
 			Type:     operation.Type,
 			Source:   operation.Source,
@@ -206,9 +239,9 @@ func (u *Uninstaller) validateBeforeRemoval(fileMapping dotmanState.FileMapping,
 		})
 		log := logger.GetLogger()
 		log.Warn().Str("target", fileMapping.Target).Str("reason", reason).Msg("Skipping symlink removal")
-		return fmt.Errorf("validation failed: %s", reason)
+		return false, fmt.Errorf("validation failed: %s", reason)
 	}
-	return nil
+	return false, nil
 }
 
 // removeSymlink removes a symlink and records the result
@@ -333,13 +366,13 @@ func (u *Uninstaller) removeGeneratedFile(target string, result *UninstallResult
 	return nil
 }
 
-// updateStateFile removes successfully uninstalled entries from the state file
-func (u *Uninstaller) updateStateFile(statePath string, stateFile *dotmanState.StateFile, result *UninstallResult, log zerolog.Logger) error {
-	if len(result.RemovedLinks) == 0 && len(result.RemovedGenerated) == 0 {
+// updateStateFile removes successfully uninstalled and stale entries from the state file
+func (u *Uninstaller) updateStateFile(statePath string, stateFile *dotmanState.StateFile, result *UninstallResult, staleTargets []string, log zerolog.Logger) error {
+	if len(result.RemovedLinks) == 0 && len(result.RemovedGenerated) == 0 && len(staleTargets) == 0 {
 		return nil
 	}
 
-	// Collect all removed targets
+	// Collect all removed and stale targets
 	var removedTargets []string
 	for _, op := range result.RemovedLinks {
 		removedTargets = append(removedTargets, op.Target)
@@ -347,6 +380,7 @@ func (u *Uninstaller) updateStateFile(statePath string, stateFile *dotmanState.S
 	for _, op := range result.RemovedGenerated {
 		removedTargets = append(removedTargets, op.Target)
 	}
+	removedTargets = append(removedTargets, staleTargets...)
 
 	// Remove mappings from state file
 	if err := u.stateMgr.RemoveMappings(stateFile, removedTargets); err != nil {

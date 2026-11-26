@@ -142,20 +142,33 @@ func TestRenderer_Validate(t *testing.T) {
 	}
 }
 
-func TestRenderer_RenderFileNotFound(t *testing.T) {
-	renderer := NewRenderer()
+func TestRenderer_FileNotFound(t *testing.T) {
+	tests := []struct {
+		name string
+		run  func(r *Renderer, path string) error
+	}{
+		{
+			name: "Render",
+			run: func(r *Renderer, path string) error {
+				_, err := r.Render(path, map[string]string{})
+				return err
+			},
+		},
+		{
+			name: "Validate",
+			run: func(r *Renderer, path string) error {
+				return r.Validate(path, map[string]string{})
+			},
+		},
+	}
 
-	_, err := renderer.Render("/nonexistent/template.tmpl", map[string]string{})
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to read template file")
-}
-
-func TestRenderer_ValidateFileNotFound(t *testing.T) {
-	renderer := NewRenderer()
-
-	err := renderer.Validate("/nonexistent/template.tmpl", map[string]string{})
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to read template file")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.run(NewRenderer(), filepath.Join(t.TempDir(), "nonexistent.tmpl"))
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "failed to read template file")
+		})
+	}
 }
 
 func TestRenderer_VarsNotModified(t *testing.T) {

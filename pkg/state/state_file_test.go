@@ -61,20 +61,6 @@ func TestLoadStateFile(t *testing.T) {
 		assert.Equal(t, testState.Files[1].Type, loadedState.Files[1].Type)
 		assert.Equal(t, testState.Files[1].SHA1, loadedState.Files[1].SHA1)
 	})
-
-	t.Run("invalid file returns error", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		statePath := filepath.Join(tmpDir, "state.yaml")
-
-		// Create an invalid YAML file
-		err := os.WriteFile(statePath, []byte("invalid: yaml: content:"), 0644)
-		require.NoError(t, err)
-
-		// Try to load the file
-		stateFile, err := LoadStateFile(statePath)
-		assert.Error(t, err)
-		assert.Nil(t, stateFile)
-	})
 }
 
 func TestSaveStateFile(t *testing.T) {
@@ -148,12 +134,40 @@ func TestCalculateSHA1(t *testing.T) {
 		expected := "0a0a9f2a6772942557ab5355d76af442f8f65e01"
 		assert.Equal(t, expected, hash)
 	})
+}
 
-	t.Run("returns error for nonexistent file", func(t *testing.T) {
-		hash, err := calculateSHA1("/nonexistent/file")
-		assert.Error(t, err)
-		assert.Empty(t, hash)
-	})
+func TestStateFile_ErrorCases(t *testing.T) {
+	tests := []struct {
+		name string
+		// run performs the operation in dir and returns its error plus
+		// whether the result value was empty (nil state / empty hash).
+		run func(t *testing.T, dir string) (resultEmpty bool, err error)
+	}{
+		{
+			name: "LoadStateFile with invalid YAML",
+			run: func(t *testing.T, dir string) (bool, error) {
+				statePath := filepath.Join(dir, "state.yaml")
+				require.NoError(t, os.WriteFile(statePath, []byte("invalid: yaml: content:"), 0644))
+				stateFile, err := LoadStateFile(statePath)
+				return stateFile == nil, err
+			},
+		},
+		{
+			name: "calculateSHA1 for nonexistent file",
+			run: func(t *testing.T, dir string) (bool, error) {
+				hash, err := calculateSHA1(filepath.Join(dir, "nonexistent"))
+				return hash == "", err
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resultEmpty, err := tt.run(t, t.TempDir())
+			require.Error(t, err)
+			assert.True(t, resultEmpty, "result must be empty on error")
+		})
+	}
 }
 
 func TestAddFileMapping(t *testing.T) {

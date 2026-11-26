@@ -122,40 +122,47 @@ func TestDirectoryValidator_ValidateDirectory(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
-	t.Run("non-existent directory", func(t *testing.T) {
-		nonExistent := filepath.Join(tempDir, "nonexistent", "path")
-		err := validator.ValidateDirectory(nonExistent, false)
-		assert.Error(t, err) // Non-existent directories should fail
-		assert.Contains(t, err.Error(), "target directory does not exist")
-	})
+	errorTests := []struct {
+		name    string
+		setup   func(t *testing.T) string // returns the path to validate
+		wantErr string
+	}{
+		{
+			name: "non-existent directory",
+			setup: func(t *testing.T) string {
+				return filepath.Join(tempDir, "nonexistent", "path")
+			},
+			wantErr: "target directory does not exist",
+		},
+		{
+			name: "directory is a symlink",
+			setup: func(t *testing.T) string {
+				realDir := filepath.Join(tempDir, "real")
+				linkDir := filepath.Join(tempDir, "link")
+				require.NoError(t, os.MkdirAll(realDir, 0755))
+				require.NoError(t, os.Symlink(realDir, linkDir))
+				return linkDir
+			},
+			wantErr: "is a symlink",
+		},
+		{
+			name: "regular file instead of directory",
+			setup: func(t *testing.T) string {
+				file := filepath.Join(tempDir, "file")
+				require.NoError(t, os.WriteFile(file, []byte("content"), 0644))
+				return file
+			},
+			wantErr: "is not a directory",
+		},
+	}
 
-	t.Run("directory is a symlink", func(t *testing.T) {
-		realDir := filepath.Join(tempDir, "real")
-		linkDir := filepath.Join(tempDir, "link")
-
-		err := os.MkdirAll(realDir, 0755)
-		require.NoError(t, err)
-
-		// Remove the existing file if it exists
-		os.RemoveAll(linkDir)
-
-		err = os.Symlink(realDir, linkDir)
-		require.NoError(t, err)
-
-		err = validator.ValidateDirectory(linkDir, false)
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "is a symlink")
-	})
-
-	t.Run("regular file instead of directory", func(t *testing.T) {
-		file := filepath.Join(tempDir, "file")
-		err := os.WriteFile(file, []byte("content"), 0644)
-		require.NoError(t, err)
-
-		err = validator.ValidateDirectory(file, false)
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "is not a directory")
-	})
+	for _, tt := range errorTests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validator.ValidateDirectory(tt.setup(t), false)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
 
 	t.Run("non-existent directory with mkdir true", func(t *testing.T) {
 		nonExistent := filepath.Join(tempDir, "mkdir", "path")

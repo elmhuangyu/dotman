@@ -287,7 +287,7 @@ func calculateSHA1(filePath string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to open file for SHA1 calculation: %w", err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }() // read-only handle
 
 	hasher := sha1.New()
 	if _, err := io.Copy(hasher, file); err != nil {

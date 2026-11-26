@@ -50,7 +50,7 @@ ignores: []`)
 		// Clean up any existing state
 		statePath, err := state.StateFilePath(dotfilesDir)
 		require.NoError(t, err)
-		os.Remove(statePath)
+		_ = os.Remove(statePath)
 
 		// First, create an existing installation by running install once
 		err = install(dotfilesDir, false, false, true)
@@ -85,7 +85,7 @@ ignores: []`)
 		// Clean up any existing state
 		statePath, err := state.StateFilePath(dotfilesDir)
 		require.NoError(t, err)
-		os.Remove(statePath)
+		_ = os.Remove(statePath)
 
 		// Create an initial installation
 		err = install(dotfilesDir, false, false, true)
@@ -138,13 +138,13 @@ ignores: []`)
 		// Clean up any existing state
 		statePath, err := state.StateFilePath(dotfilesDir)
 		require.NoError(t, err)
-		os.Remove(statePath)
+		_ = os.Remove(statePath)
 
 		// Remove any existing symlinks
 		targetFile1 := filepath.Join(targetDir, "file1.txt")
 		targetFile2 := filepath.Join(targetDir, "file2.txt")
-		os.Remove(targetFile1)
-		os.Remove(targetFile2)
+		_ = os.Remove(targetFile1)
+		_ = os.Remove(targetFile2)
 
 		// Run install with no previous installation
 		err = install(dotfilesDir, false, false, true)
@@ -235,7 +235,7 @@ ignores: []`)
 		// Clean up any existing state
 		statePath, err := state.StateFilePath(dotfilesDir)
 		require.NoError(t, err)
-		os.Remove(statePath)
+		_ = os.Remove(statePath)
 
 		// Create a conflicting file at target location
 		targetFile := filepath.Join(targetDir, "file.txt")
@@ -260,8 +260,8 @@ ignores: []`)
 		// Clean up any existing state and target
 		statePath, err := state.StateFilePath(dotfilesDir)
 		require.NoError(t, err)
-		os.Remove(statePath)
-		os.RemoveAll(targetDir)
+		_ = os.Remove(statePath)
+		require.NoError(t, os.RemoveAll(targetDir))
 
 		// Run install with mkdir flag - should create target directory
 		err = install(dotfilesDir, false, false, true)
@@ -282,7 +282,7 @@ ignores: []`)
 		// Clean up any existing state
 		statePath, err := state.StateFilePath(dotfilesDir)
 		require.NoError(t, err)
-		os.Remove(statePath)
+		_ = os.Remove(statePath)
 
 		// First installation
 		err = install(dotfilesDir, false, false, true)

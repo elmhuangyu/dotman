@@ -51,8 +51,8 @@ func TestInstallUninstallCycle(t *testing.T) {
 	t.Run("full install and uninstall cycle", func(t *testing.T) {
 		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		// Clean target directory
-		os.RemoveAll(targetDir)
-		os.MkdirAll(targetDir, 0755)
+		require.NoError(t, os.RemoveAll(targetDir))
+		require.NoError(t, os.MkdirAll(targetDir, 0755))
 
 		// Step 1: Install files
 		installResult, err := installForTest(modules, map[string]string{}, false, false, dotfilesDir)
@@ -100,8 +100,8 @@ func TestInstallUninstallCycle(t *testing.T) {
 	t.Run("install with existing symlinks then uninstall", func(t *testing.T) {
 		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		// Clean target directory
-		os.RemoveAll(targetDir)
-		os.MkdirAll(targetDir, 0755)
+		require.NoError(t, os.RemoveAll(targetDir))
+		require.NoError(t, os.MkdirAll(targetDir, 0755))
 
 		// Pre-create correct symlinks
 		targetFile1 := filepath.Join(targetDir, "file1.txt")
@@ -163,8 +163,8 @@ func TestInstallUninstallCycle(t *testing.T) {
 	t.Run("install with force mode then uninstall", func(t *testing.T) {
 		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		// Clean target directory
-		os.RemoveAll(targetDir)
-		os.MkdirAll(targetDir, 0755)
+		require.NoError(t, os.RemoveAll(targetDir))
+		require.NoError(t, os.MkdirAll(targetDir, 0755))
 
 		// Create conflicting files
 		targetFile1 := filepath.Join(targetDir, "file1.txt")
@@ -258,8 +258,8 @@ func TestUninstallWithModifiedSymlinks(t *testing.T) {
 	t.Run("uninstall skips modified symlinks with warnings", func(t *testing.T) {
 		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		// Clean target directory
-		os.RemoveAll(targetDir)
-		os.MkdirAll(targetDir, 0755)
+		require.NoError(t, os.RemoveAll(targetDir))
+		require.NoError(t, os.MkdirAll(targetDir, 0755))
 
 		// Create module config that excludes wrong.txt
 		testModules := []config.ModuleConfig{
@@ -280,14 +280,14 @@ func TestUninstallWithModifiedSymlinks(t *testing.T) {
 		targetFile2 := filepath.Join(targetDir, "file2.txt")
 
 		// Remove correct symlink and create wrong one
-		os.Remove(targetFile1)
+		require.NoError(t, os.Remove(targetFile1))
 		absWrongSource, err := filepath.Abs(wrongSource)
 		require.NoError(t, err)
 		err = os.Symlink(absWrongSource, targetFile1)
 		require.NoError(t, err)
 
 		// Replace another symlink with a regular file
-		os.Remove(targetFile2)
+		require.NoError(t, os.Remove(targetFile2))
 		err = os.WriteFile(targetFile2, []byte("regular file"), 0644)
 		require.NoError(t, err)
 

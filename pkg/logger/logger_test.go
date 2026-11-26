@@ -5,6 +5,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -36,4 +37,15 @@ func TestColorEnabled(t *testing.T) {
 		t.Setenv("NO_COLOR", "1")
 		assert.False(t, colorEnabled(f))
 	})
+}
+
+func TestSetDebugModeAndGetLogger(t *testing.T) {
+	prevLevel := zerolog.GlobalLevel()
+	t.Cleanup(func() { zerolog.SetGlobalLevel(prevLevel) })
+
+	SetDebugMode()
+	assert.Equal(t, zerolog.DebugLevel, zerolog.GlobalLevel())
+
+	l := GetLogger()
+	assert.NotNil(t, l)
 }

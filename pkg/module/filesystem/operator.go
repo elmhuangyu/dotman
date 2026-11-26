@@ -48,23 +48,29 @@ func (op *Operator) CopyFile(src, dst string) error {
 	if err != nil {
 		return fmt.Errorf("failed to open source file: %w", err)
 	}
-	defer sourceFile.Close()
+	defer func() { _ = sourceFile.Close() }() // read-only handle
 
 	destFile, err := os.Create(dst)
 	if err != nil {
 		return fmt.Errorf("failed to create destination file: %w", err)
 	}
-	defer destFile.Close()
 
 	if _, err := io.Copy(destFile, sourceFile); err != nil {
-		os.Remove(dst) // Clean up on failure
+		_ = destFile.Close()
+		_ = os.Remove(dst) // Clean up on failure
 		return fmt.Errorf("failed to copy file content: %w", err)
 	}
 
 	// Ensure data is written
 	if err := destFile.Sync(); err != nil {
-		os.Remove(dst) // Clean up on failure
+		_ = destFile.Close()
+		_ = os.Remove(dst) // Clean up on failure
 		return fmt.Errorf("failed to sync destination file: %w", err)
+	}
+
+	if err := destFile.Close(); err != nil {
+		_ = os.Remove(dst) // Clean up on failure
+		return fmt.Errorf("failed to close destination file: %w", err)
 	}
 
 	return nil

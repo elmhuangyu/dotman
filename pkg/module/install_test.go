@@ -55,8 +55,8 @@ func TestInstall(t *testing.T) {
 
 	t.Run("successful installation", func(t *testing.T) {
 		// Clean target directory
-		os.RemoveAll(targetDir)
-		os.MkdirAll(targetDir, 0755)
+		require.NoError(t, os.RemoveAll(targetDir))
+		require.NoError(t, os.MkdirAll(targetDir, 0755))
 
 		result, err := installForTest(modules, map[string]string{}, false, false, "")
 		require.NoError(t, err)
@@ -89,8 +89,8 @@ func TestInstall(t *testing.T) {
 
 	t.Run("skip existing correct symlinks", func(t *testing.T) {
 		// Clean target directory
-		os.RemoveAll(targetDir)
-		os.MkdirAll(targetDir, 0755)
+		require.NoError(t, os.RemoveAll(targetDir))
+		require.NoError(t, os.MkdirAll(targetDir, 0755))
 
 		// Pre-create correct symlinks
 		targetFile1 := filepath.Join(targetDir, "file1.txt")
@@ -114,8 +114,8 @@ func TestInstall(t *testing.T) {
 
 	t.Run("fail on conflicts", func(t *testing.T) {
 		// Clean target directory
-		os.RemoveAll(targetDir)
-		os.MkdirAll(targetDir, 0755)
+		require.NoError(t, os.RemoveAll(targetDir))
+		require.NoError(t, os.MkdirAll(targetDir, 0755))
 
 		// Create a regular file where symlink should go
 		targetFile1 := filepath.Join(targetDir, "file1.txt")
@@ -297,8 +297,8 @@ func TestInstallStateFileHandling(t *testing.T) {
 	t.Run("skipped files are recorded in state file", func(t *testing.T) {
 		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		// Clean target directory
-		os.RemoveAll(targetDir)
-		os.MkdirAll(targetDir, 0755)
+		require.NoError(t, os.RemoveAll(targetDir))
+		require.NoError(t, os.MkdirAll(targetDir, 0755))
 
 		// Pre-create correct symlinks
 		targetFile1 := filepath.Join(targetDir, "file1.txt")
@@ -354,8 +354,8 @@ func TestInstallStateFileHandling(t *testing.T) {
 	t.Run("state file avoids duplicates for skipped files", func(t *testing.T) {
 		t.Setenv("XDG_STATE_HOME", t.TempDir())
 		// Clean target directory
-		os.RemoveAll(targetDir)
-		os.MkdirAll(targetDir, 0755)
+		require.NoError(t, os.RemoveAll(targetDir))
+		require.NoError(t, os.MkdirAll(targetDir, 0755))
 
 		// Pre-create correct symlinks for both files
 		targetFile1 := filepath.Join(targetDir, "file1.txt")
@@ -423,8 +423,8 @@ func TestInstallTemplateFiles(t *testing.T) {
 
 	t.Run("successful template installation", func(t *testing.T) {
 		// Clean target directory
-		os.RemoveAll(targetDir)
-		os.MkdirAll(targetDir, 0755)
+		require.NoError(t, os.RemoveAll(targetDir))
+		require.NoError(t, os.MkdirAll(targetDir, 0755))
 
 		vars := map[string]string{
 			"USER": "testuser",

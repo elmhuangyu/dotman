@@ -18,9 +18,11 @@ func TestIsIgnored(t *testing.T) {
 	}{
 		{"NoSubstringMatch", []string{"a"}, "banana.txt", false},
 		{"NoSubstringMatchDir", []string{"a"}, "dir/a.txt", false},
+		{"BasenameAnyDepth", []string{"a.txt"}, "dir/sub/a.txt", true},
 		{"ExactFile", []string{"a.txt"}, "a.txt", true},
 		{"Star", []string{"*.log"}, "x.log", true},
-		{"StarNoCrossSlash", []string{"*.log"}, "d/x.log", false},
+		{"StarAnyDepth", []string{"*.log"}, "d/x.log", true},
+		{"StarNoCrossSlash", []string{"d/*.log"}, "d/e/x.log", false},
 		{"Question", []string{"?.txt"}, "a.txt", true},
 		{"QuestionTooLong", []string{"?.txt"}, "ab.txt", false},
 		{"DoubleStarAnyDepth", []string{"**/*.log"}, "a/b/c.log", true},

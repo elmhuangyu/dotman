@@ -153,7 +153,7 @@ func buildModuleMapping(module config.ModuleConfig) (*FileMapping, error) {
 			return fmt.Errorf("failed to get relative path for %s: %w", path, err)
 		}
 
-		if isIgnored(relPath, module.Ignores) {
+		if config.IsIgnored(relPath, module.Ignores) {
 			return nil
 		}
 
@@ -184,16 +184,6 @@ func buildModuleMapping(module config.ModuleConfig) (*FileMapping, error) {
 	}
 
 	return mapping, nil
-}
-
-// isIgnored checks if a file should be ignored based on the ignore patterns
-func isIgnored(filename string, ignores []string) bool {
-	for _, pattern := range ignores {
-		if strings.Contains(filename, pattern) {
-			return true
-		}
-	}
-	return false
 }
 
 // isTemplateFile checks if a file is a template file (.dot-tmpl extension)

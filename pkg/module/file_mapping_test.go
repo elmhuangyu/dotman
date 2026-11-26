@@ -263,9 +263,9 @@ func TestIsIgnored(t *testing.T) {
 			expected: false,
 		},
 		{
-			name:     "file matches ignore pattern",
+			name:     "file matches glob pattern",
 			filename: "config.tmp",
-			ignores:  []string{"tmp", "cache"},
+			ignores:  []string{"*.tmp", "cache"},
 			expected: true,
 		},
 		{
@@ -281,8 +281,14 @@ func TestIsIgnored(t *testing.T) {
 			expected: false,
 		},
 		{
-			name:     "partial match should ignore",
+			name:     "substring must not match",
 			filename: "my_cache_file",
+			ignores:  []string{"cache"},
+			expected: false,
+		},
+		{
+			name:     "file under ignored directory",
+			filename: "cache/data/x.bin",
 			ignores:  []string{"cache"},
 			expected: true,
 		},
@@ -290,7 +296,7 @@ func TestIsIgnored(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			result := isIgnored(test.filename, test.ignores)
+			result := config.IsIgnored(test.filename, test.ignores)
 			assert.Equal(t, test.expected, result)
 		})
 	}

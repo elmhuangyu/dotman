@@ -259,7 +259,7 @@ func TestUninstallWithModifiedSymlinks(t *testing.T) {
 			{
 				Dir:       moduleDir,
 				TargetDir: targetDir,
-				Ignores:   []string{"wrong"},
+				Ignores:   []string{"wrong.txt"},
 			},
 		}
 

@@ -123,8 +123,8 @@ ignores:
   - `*` and `?` match within a single path component (they never match `/`)
   - `**` as a path component matches zero or more directories
   - a pattern that matches a directory ignores everything beneath it
-  - patterns are anchored at the module root, so `*.bak` only matches top-level files;
-    use `**/*.bak` to match at any depth
+  - like `.gitignore`, a pattern without a `/` (e.g. `*.bak`) matches at any depth; a pattern
+    containing a `/` (e.g. `lua/plugins`) is anchored at the module root
 ### Commands
 
 #### `install`

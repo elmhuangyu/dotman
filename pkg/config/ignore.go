@@ -32,7 +32,9 @@ func validateIgnorePattern(pattern string) error {
 // matched by any of the module's ignore patterns. Patterns are globs matched
 // against the whole relative path: "*" and "?" never cross a "/", and a "**"
 // path component matches zero or more directories. A pattern matching a
-// directory also ignores everything beneath it.
+// directory also ignores everything beneath it. A pattern without a "/" matches
+// at any depth (like .gitignore); a pattern containing "/" is anchored at the
+// module root.
 func (config *ModuleConfig) IsIgnored(relPath string) bool {
 	return IsIgnored(relPath, config.Ignores)
 }
@@ -46,7 +48,12 @@ func IsIgnored(relPath string, patterns []string) bool {
 	}
 	segs := strings.Split(relPath, "/")
 	for _, p := range patterns {
-		if matchPrefix(splitPattern(p), segs) {
+		pat := splitPattern(p)
+		// Like .gitignore, a pattern without a "/" matches at any depth.
+		if len(pat) == 1 && pat[0] != "**" {
+			pat = append([]string{"**"}, pat...)
+		}
+		if matchPrefix(pat, segs) {
 			return true
 		}
 	}

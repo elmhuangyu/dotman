@@ -69,9 +69,10 @@ func (op *Operator) CopyFile(src, dst string) error {
 	return nil
 }
 
-// FileExists checks if a file exists
+// FileExists checks if a path exists. It does not follow symlinks, so a dangling
+// symlink counts as existing.
 func (op *Operator) FileExists(path string) bool {
-	_, err := os.Stat(path)
+	_, err := os.Lstat(path)
 	return !os.IsNotExist(err)
 }
 

@@ -207,6 +207,10 @@ func validateFileMappingOwned(source, target string, isTemplate bool, vars map[s
 			return FileOperation{}, fmt.Errorf("failed to resolve absolute path for source %s: %w", source, err)
 		}
 
+		// A relative link target is relative to the symlink's directory, not the CWD
+		if !filepath.IsAbs(currentTarget) {
+			currentTarget = filepath.Join(filepath.Dir(target), currentTarget)
+		}
 		absCurrentTarget, err := filepath.Abs(currentTarget)
 		if err != nil {
 			return FileOperation{}, fmt.Errorf("failed to resolve absolute path for current target %s: %w", currentTarget, err)

@@ -67,6 +67,8 @@ func Execute() {
 }
 
 func init() {
+	rootCmd.Version = currentVersion()
+
 	// Global flags
 	rootCmd.PersistentFlags().BoolVar(&debugFlag, "debug", false, "Enable debug logging")
 	rootCmd.PersistentFlags().StringVar(&dirFlag, "dir", "", "Custom dotfiles directory (default: $HOME/.config/dotfiles)")

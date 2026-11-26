@@ -100,8 +100,10 @@ exclude_modules: []`), 0644)
 				// Don't create any config file
 				return dir
 			},
-			wantConfig: RootConfig{},
-			wantErr:    false,
+			wantConfig: RootConfig{
+				Vars: map[string]string{"DONT_EDIT": "!!! THIS FILE IS GENERATED. DON'T EDIT THIS FILE !!!"},
+			},
+			wantErr: false,
 		},
 		{
 			name: "InvalidYAML",

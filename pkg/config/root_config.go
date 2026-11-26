@@ -21,7 +21,10 @@ func LoadRootConfig(dir string) (RootConfig, error) {
 
 	// Check if config file exists
 	if _, err := os.Stat(configPath); os.IsNotExist(err) {
-		return RootConfig{}, nil // No config file is not an error
+		// No config file is not an error, but defaults must still be injected
+		config := RootConfig{}
+		config.applyDefaults()
+		return config, nil
 	}
 
 	// Read the config file
@@ -36,13 +39,7 @@ func LoadRootConfig(dir string) (RootConfig, error) {
 		return RootConfig{}, fmt.Errorf("failed to parse root config file %s: %w", configPath, err)
 	}
 
-	if config.Vars == nil {
-		config.Vars = make(map[string]string)
-	}
-
-	if _, ok := config.Vars["DONT_EDIT"]; !ok {
-		config.Vars["DONT_EDIT"] = "!!! THIS FILE IS GENERATED. DON'T EDIT THIS FILE !!!"
-	}
+	config.applyDefaults()
 
 	// Validate config
 	if err := config.validate(); err != nil {
@@ -50,6 +47,17 @@ func LoadRootConfig(dir string) (RootConfig, error) {
 	}
 
 	return config, nil
+}
+
+// applyDefaults injects default values (e.g. DONT_EDIT) into the config
+func (config *RootConfig) applyDefaults() {
+	if config.Vars == nil {
+		config.Vars = make(map[string]string)
+	}
+
+	if _, ok := config.Vars["DONT_EDIT"]; !ok {
+		config.Vars["DONT_EDIT"] = defaultDontEdit
+	}
 }
 
 // validate validates the root configuration structure and values
@@ -85,3 +93,5 @@ func (config *RootConfig) IsModuleExcluded(moduleName string) bool {
 	}
 	return false
 }
+
+const defaultDontEdit = "!!! THIS FILE IS GENERATED. DON'T EDIT THIS FILE !!!"

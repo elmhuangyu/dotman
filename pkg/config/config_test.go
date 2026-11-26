@@ -38,7 +38,7 @@ func TestLoadDir_Success(t *testing.T) {
 				nvimPath := filepath.Join(tmpDir, "MultipleValidModules", "nvim")
 				bashPath := filepath.Join(tmpDir, "MultipleValidModules", "bash")
 				return &Config{
-					RootConfig: RootConfig{},
+					RootConfig: RootConfig{Vars: map[string]string{"DONT_EDIT": defaultDontEdit}},
 					Modules: []ModuleConfig{
 						{Dir: nvimPath, TargetDir: "/home/user/.config/nvim"},
 						{Dir: bashPath, TargetDir: "/home/user"},
@@ -53,7 +53,7 @@ func TestLoadDir_Success(t *testing.T) {
 			},
 			wantConfig: func(tmpDir string) *Config {
 				return &Config{
-					RootConfig: RootConfig{},
+					RootConfig: RootConfig{Vars: map[string]string{"DONT_EDIT": defaultDontEdit}},
 					Modules:    []ModuleConfig{},
 				}
 			},
@@ -68,7 +68,7 @@ func TestLoadDir_Success(t *testing.T) {
 			},
 			wantConfig: func(tmpDir string) *Config {
 				return &Config{
-					RootConfig: RootConfig{},
+					RootConfig: RootConfig{Vars: map[string]string{"DONT_EDIT": defaultDontEdit}},
 					Modules:    []ModuleConfig{},
 				}
 			},
@@ -88,7 +88,7 @@ func TestLoadDir_Success(t *testing.T) {
 			},
 			wantConfig: func(tmpDir string) *Config {
 				return &Config{
-					RootConfig: RootConfig{},
+					RootConfig: RootConfig{Vars: map[string]string{"DONT_EDIT": defaultDontEdit}},
 					Modules:    []ModuleConfig{},
 				}
 			},
@@ -104,7 +104,7 @@ func TestLoadDir_Success(t *testing.T) {
 			},
 			wantConfig: func(tmpDir string) *Config {
 				return &Config{
-					RootConfig: RootConfig{},
+					RootConfig: RootConfig{Vars: map[string]string{"DONT_EDIT": defaultDontEdit}},
 					Modules: []ModuleConfig{
 						{
 							Dir:       filepath.Join(tmpDir, "SingleValidModule", "single"),
@@ -337,4 +337,10 @@ exclude_modules:
 			assert.Nil(t, config)
 		})
 	}
+}
+
+func TestLoadDir_DefaultsWithoutDotRoot(t *testing.T) {
+	cfg, err := LoadDir(t.TempDir())
+	require.NoError(t, err)
+	assert.Contains(t, cfg.RootConfig.Vars, "DONT_EDIT")
 }
